@@ -28,6 +28,10 @@ book:
       chapters:
         - chapters/08-brokers-and-work-queues.qmd
         - chapters/09-realtime-control-and-sensor-packages.qmd
+    - part: "Part V: Distributed Sensor Networks and Cross-Cutting Mastery"
+      chapters:
+        - chapters/10-distributed-sensor-networks.qmd
+        - chapters/11-crosscutting-expert-topics.qmd
     - references.qmd
 
 bibliography: references.bib
