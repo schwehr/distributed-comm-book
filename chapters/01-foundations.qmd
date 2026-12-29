@@ -1,0 +1,133 @@
+# Foundations of Distributed Networking and Systems {#sec-foundations}
+
+Every distributed communications protocol—from a microcontroller fieldbus inside a robotic wrist to a transcontinental event-streaming cluster—must contend with the physical realities of isolated memory spaces, finite signal propagation speed, uncoordinated clocks, and partial component failure. To evaluate or design middleware rigorously, one must begin from the operating system kernel boundary and work outward across the network transport stack, formal impossibility theorems, and queueing mathematics.
+
+## Processes, Address Spaces, and Local IPC Primitives
+
+A **process** is an executing program instance isolated by the operating system kernel within its own **virtual address space**. Because modern kernels enforce memory protection through hardware Memory Management Units (MMUs), Process $A$ cannot directly read or write variables residing in Process $B$'s private memory. This isolation is foundational for fault containment: if a camera driver crashes due to a memory fault, it does not corrupt the memory of the flight controller. However, isolation implies that *all* cross-process coordination requires explicit **inter-process communication (IPC)** mediated by the kernel or explicitly mapped shared memory pages.
+
+Beginners often assume that moving bytes between two processes on the *same* computer is essentially free. In reality, conventional kernel-mediated IPC incurs multiple costs:
+
+1. **System calls and context switches**: Entering kernel mode (`write()`, `sendmsg()`, `msgsnd()`) saves CPU registers, switches CPU privilege rings (potentially flushing translation lookaside buffers, or TLBs), and perturbs CPU L1/L2 cache locality (fast on-chip memory close to each core).
+2. **Memory copies**: Copying a 4 MB stereo-camera frame from user space into a kernel socket buffer and back out into a subscriber's user space consumes significant memory bandwidth and CPU cycles—a bottleneck that compounds linearly as $N$ subscribers read the same frame.
+3. **Synchronization and scheduling**: Determining *when* a waiting consumer thread wakes up depends on kernel scheduler latency and priority rules.
+
+| Local IPC Primitive | Transport Medium | Boundary Preservation | Kernel Copies (1-to-1) | Typical 1-Way Latency | Primary Robotics / Systems Niche |
+|---|---|---|---|---|---|
+| **Anonymous / Named Pipe (FIFO)** | Kernel ring buffer | Byte stream (no framing) | 2 copies (`user -> kernel -> user`) | $2\text{--}10\,\mu\text{s}$ | Shell pipelines, simple stdout/stdin telemetry |
+| **UNIX Domain Socket (`AF_UNIX`)** | Kernel socket buffer | Stream (`SOCK_STREAM`) or message (`SOCK_DGRAM`) | 2 copies | $3\text{--}15\,\mu\text{s}$ | Local daemon control (Docker, systemd, local proxies) |
+| **POSIX Message Queue (`mq_send`)** | Kernel priority queue | Message-framed with priorities | 2 copies | $2\text{--}10\,\mu\text{s}$ | Real-time POSIX control tasks with bounded priorities |
+| **Loopback TCP/UDP (`127.0.0.1`)** | Full IP/L4 kernel stack | Byte stream (TCP) or datagram (UDP) | 2+ copies (L4 checksums elided on Linux `lo`) | $15\text{--}60\,\mu\text{s}$ | Location-transparent middleware testing on localhost |
+| **POSIX Shared Memory (`shm_open` + `mmap`)** | Physical RAM pages mapped in both processes | User-defined (e.g., lock-free ring buffer) | **0 kernel copies** after setup | $0.05\text{--}1\,\mu\text{s}$ | High-rate images, LiDAR clouds, hard real-time control (`Ach`, `iceoryx`) |
+
+: Comparison of local operating system IPC primitives on modern Linux systems. {#tbl-local-ipc}
+
+The crucial architectural divide visible in @tbl-local-ipc lies between **message passing through kernel buffers** and **shared memory**. Kernel-buffered channels (pipes, `AF_UNIX`, loopback sockets) give the operating system complete visibility to block writers, wake readers, and enforce access control, at the price of memory copies per recipient. By contrast, **shared memory** maps identical physical RAM page frames into multiple virtual address spaces, eliminating kernel copies. Even within shared memory, designs differ: ring-buffer protocols such as `Ach` achieve *zero-kernel-copy* (copying once in user space into and out of a lock-free circular buffer, a fixed-size wrap-around array synchronized with atomic indices rather than OS locks), whereas loan-based middleware such as Eclipse `iceoryx` achieves *true zero-copy* by allowing publishers to construct frames directly in shared memory and notify subscribers with a 64-byte descriptor via lightweight wakeups such as Linux `futex` (fast userspace mutex) or `eventfd` (kernel event file descriptor).
+
+```{mermaid}
+%%| label: fig-ipc-vs-shm
+%%| fig-cap: "Kernel-mediated socket passing (two data copies) versus shared-memory zero-copy IPC."
+flowchart LR
+  subgraph K["Kernel-Buffered IPC (e.g., AF_UNIX / Loopback TCP)"]
+    P1["Publisher User Buffer"] -->|"copy_from_user()"| KB["Kernel Socket Buffer"]
+    KB -->|"copy_to_user()"| S1["Subscriber User Buffer"]
+  end
+  subgraph Z["Shared-Memory Zero-Copy IPC (e.g., mmap + Ring Buffer)"]
+    P2["Publisher Process"] -->|"Direct write"| SHM["Shared Physical RAM Pages"]
+    SHM -->|"Direct read (via pointer/index)"| S2["Subscriber Process"]
+    P2 -.->|"Lightweight notification"| S2
+  end
+```
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Inter-process communication](https://en.wikipedia.org/wiki/Inter-process_communication), [Shared memory](https://en.wikipedia.org/wiki/Shared_memory), [Network socket](https://en.wikipedia.org/wiki/Network_socket)
+- YouTube: [Prof. Jeff Zarnett (Univ. of Waterloo) — SE 350 Lecture 6: Inter-Process Communication](https://www.youtube.com/watch?v=YNYUteVqfhE)
+- YouTube: [Technology Made Visual — Pipes, Shared Memory, Sockets, Signals (Operating Systems Ep 12)](https://www.youtube.com/watch?v=7uaoGlv4dBE)
+:::
+
+## Network Transport Foundations: From Ethernet to UDP, TCP, Multicast, and QUIC
+
+Once a message leaves a single machine, it traverses the layered Internet protocol suite: **Layer 1 (Physical)** carries electrical/optical/radio signals; **Layer 2 (Data Link)** delivers frames on a local link; **Layer 3 (Network)** routes packets across interconnected networks; and **Layer 4 (Transport)** exposes end-to-end delivery semantics to applications. Understanding what each layer provides—and what pathology it introduces—is indispensable before comparing higher-level middleware.
+
+At **Layer 2 (Data Link)**, switched Ethernet encapsulates frames with a standard **Maximum Transmission Unit (MTU)**—the largest single payload a frame can carry—of 1,500 bytes (or up to 9,000 bytes using *jumbo frames* on tuned local switches). On a switched wired LAN, full-duplex Ethernet provides dedicated collision-free point-to-point links. On wireless links (IEEE 802.11 Wi-Fi) or shared buses, **medium access control (MAC)**—the arbitration rules governing when radios may transmit—introduces contention, retries, and asymmetric multicast penalties. At **Layer 3 (Network)**, the Internet Protocol (IP) routes datagrams across heterogeneous subnets using IP addresses without guaranteeing delivery, ordering, or bounded delay; packets exceeding the smallest link MTU along a route (*path MTU*) must undergo **IP fragmentation**, splitting one datagram into pieces whose loss destroys the entire message.
+
+At **Layer 4 (Transport)**, applications interact with **network sockets** bound to one of several radically different transport contracts:
+
+1. **User Datagram Protocol (UDP, RFC 768)** [@Postel1980UDP]: UDP adds only an 8-byte header (source port, destination port, length, checksum) on top of IP. It preserves **message boundaries**: one `sendto()` call yields one datagram (subject to IP fragmentation if larger than the path MTU). UDP offers no retransmissions, no ordering, and no congestion control. Paradoxically, this minimalism makes UDP the preferred substrate for real-time telemetry and data-centric middleware (NDDS, DDS/RTPS, LCM, Zenoh), because the middleware—not a general-purpose kernel state machine—decides whether a dropped 100 Hz state sample should be retransmitted or superseded by fresher sensor data.
+2. **Transmission Control Protocol (TCP, RFC 9293)** [@Eddy2022TCP]: TCP transforms IP into a reliable, ordered, congestion-controlled **byte stream** using a 20–60 byte header, three-way handshake (`SYN`/`SYN-ACK`/`ACK`), cumulative/selective acknowledgments (`SACK`), sliding flow-control windows, and congestion control algorithms such as **CUBIC** or **BBR** (which pace transmission rates to avoid overflowing router queues). TCP excels for bulk transfers, RPC control planes, and durable broker ingestion (AMQP/RabbitMQ, Kafka). However, TCP exhibits three classic pathologies in real-time robotics and sensor streaming:
+   - **Head-of-line (HoL) blocking**: Because TCP exposes an ordered byte stream, if packet #41 is lost while packets #42–#60 arrive intact at the receiver's kernel buffer, the kernel *withholds* #42–#60 from the application until #41 is retransmitted and received. For a 50 Hz odometry loop, holding back fresh measurements to recover a stale packet induces severe **phase lag** (delayed control response relative to physical motion).
+   - **Nagle's algorithm and delayed ACKs**: By default, TCP coalesces small writes (`Nagle`) and delays ACKs (40–200 ms) to reduce packet counts; combined, they can stall small control commands unless `TCP_NODELAY` is explicitly enabled.
+   - **No message framing**: Applications must prepend explicit length prefixes or delimiters to recover logical messages from TCP's continuous byte stream.
+3. **IP Multicast (RFC 1112 / IGMP)** [@Deering1989IGMP]: Rather than sending $K$ identical unicast copies from one sensor to $K$ subscribers, IP multicast addresses a group IP (e.g., `239.255.0.1`). Layer 2 Ethernet switches use **IGMP snooping** (inspecting Internet Group Management Protocol join/leave control packets—updated in modern IGMPv2/v3 and IPv6 MLD—to prune switch ports), while Layer 3 routers natively terminate IGMP and run multicast routing protocols (such as PIM) to replicate packets only along branches with active subscribers. While wired Ethernet multicast saves enormous bandwidth for 1-to-many video or discovery, **IEEE 802.11 Wi-Fi multicast** lacks link-layer ACKs and typically falls back to the lowest basic modulation rate (e.g., 1–6 Mbps), turning multicast into a severe wireless bottleneck.
+4. **QUIC (RFC 9000 & RFC 9221)** [@Iyengar2021QUIC; @Pauly2022QUICDatagram]: Standardized by the IETF on top of UDP, QUIC integrates **TLS 1.3** encryption (unlike raw UDP, which requires adding **DTLS**—Datagram Transport Layer Security—separately), **0-RTT/1-RTT** connection establishment (zero or one network round-trip before application data flows), connection migration via Connection IDs across changing IP addresses (unlike TCP, whose connections break whenever the 4-tuple of source/destination IP and port changes during Wi-Fi-to-LTE handoffs), and **independent multiplexed byte streams**. Losing a packet in Stream 1 no longer stalls Stream 2—eliminating cross-stream HoL blocking—while the RFC 9221 extension adds unreliable, congestion-controlled `DATAGRAM` frames [@Pauly2022QUICDatagram].
+
+| Transport Feature | UDP (RFC 768) | TCP (RFC 9293) | QUIC (RFC 9000 / 9221) |
+|---|---|---|---|
+| **Framing Abstraction** | Discrete datagrams | Unframed byte stream | Multiplexed byte streams (+ optional datagrams) |
+| **Header Overhead** | 8 bytes | 20–60 bytes | 8B UDP + 2–25B short hdr + 16B AEAD tag (larger long hdr) |
+| **Reliability & Ordering** | None (application-defined) | Total byte-stream order | Per-stream reliable order (+ unreliable datagrams) |
+| **Cross-Stream HoL Blocking** | None | Severe | Eliminated across independent streams |
+| **Built-in Encryption** | None (needs DTLS) | None (needs TLS) | Mandatory TLS 1.3 |
+| **IP Multicast Support** | Native ($\checkmark$) | Unicast only ($\times$) | Unicast only ($\times$) |
+| **Connection Migration** | N/A (connectionless) | Tied to 4-tuple ($\times$) | Connection ID migration ($\checkmark$) |
+
+: Architectural comparison of Layer 4 transport protocols. {#tbl-l4-transports}
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Transmission Control Protocol](https://en.wikipedia.org/wiki/Transmission_Control_Protocol), [User Datagram Protocol](https://en.wikipedia.org/wiki/User_Datagram_Protocol), [QUIC](https://en.wikipedia.org/wiki/QUIC)
+- YouTube: [Learn Time — TCP vs UDP, Explained Simply (Three-Way Handshake, Ports, QUIC)](https://www.youtube.com/watch?v=g3ikutMB6io)
+- YouTube: [Learn Time — TCP vs UDP: What Every Network Engineer Should Know](https://www.youtube.com/watch?v=lofo9Wai3FU)
+:::
+
+## Why Distributed Systems Fail: Partial Failure, FLP, CAP, and PACELC
+
+A single-process program fails atomically: if its process crashes or power fails, the entire computation stops. A distributed system suffers from **partial failure**: some nodes or network links fail, hang, drop packets, or split into isolated islands while other nodes continue executing and mutating state. Moreover, in an **asynchronous network** (where message delivery delays have no hard upper bound), a receiver cannot distinguish a crashed peer from a peer experiencing a garbage-collection pause or wireless interference.
+
+L. Peter Deutsch and colleagues at Sun Microsystems (with James Gosling's eighth addition in 1997) distilled the resulting cognitive traps into the **Eight Fallacies of Distributed Computing** [@RotemGalOz2006Fallacies]:
+
+1. *The network is reliable.* (Packets drop, cables loosen, Wi-Fi fades.)
+2. *Latency is zero.* (Serialization, propagation, queueing, and OS wakeups add orders of magnitude over RAM access.)
+3. *Bandwidth is infinite.* (Raw uncompressed HD stereo cameras can exceed 1 Gbps; underwater acoustics may offer 500 bps.)
+4. *The network is secure.* (Unauthenticated middleware invites spoofing and denial of service.)
+5. *Topology doesn't change.* (Mobile robots roam across access points, satellites pass out of line of sight, nodes restart on new IPs.)
+6. *There is one administrator.* (Cloud backends, vehicle subsystems, and cellular carriers span independent administrative domains.)
+7. *Transport cost is zero.* (CPU cycles spent marshalling, encrypting, and copying messages compete with perception and control.)
+8. *The network is homogeneous.* (Little-endian x86_64 GPUs communicate with big-endian network formats or 32-bit ARM microcontrollers.)
+
+Formal computer science establishes hard theoretical limits on what *any* protocol can achieve under partial failure:
+
+- **FLP Impossibility (1985)**: Fischer, Lynch, and Paterson proved that in an asynchronous network model, **no deterministic consensus protocol can guarantee both safety (agreement) and liveness (termination) if even a single process can crash unannounced** [@Fischer1985FLP]. Practical replicated-log protocols (such as **Paxos** and **Raft**) circumvent FLP by assuming **partial synchrony**—where messages eventually arrive within a bounded, unknown delay $\Delta$ after a stabilization time [@Dwork1988PartialSynchrony]—and breaking split-vote ties via leader leases or randomized election timeouts, committing state only after a majority **quorum** (more than half of voting nodes) acknowledges the entry.
+- **The CAP Theorem (2002)**: Formalizing Eric Brewer's conjecture, Gilbert and Lynch proved that for a distributed read/write register over an asynchronous network, it is impossible to simultaneously guarantee **Consistency** (**linearizability**—every read sees the latest completed write in a single global real-time order), **Availability** (every non-failing node returns a non-error response), and **Partition Tolerance** (the system operates despite arbitrary message loss between subnetworks) [@Gilbert2002CAP]. Because network partitions (`P`) are an unavoidable physical reality in wireless robotics and wide-area networks, when a partition occurs a system must choose either `CP` (reject/block operations on the minority side to prevent split-brain, as in Raft quorum queues) or `AP` (keep responding locally with potentially stale state, converging only later under **eventual consistency**).
+- **The PACELC Formulation (2012)**: Daniel Abadi observed that CAP describes behavior *only during a partition*, ignoring the continuous everyday trade-off during normal healthy operation [@Abadi2012PACELC]. **PACELC** (colloquially termed a theorem) states: if there is a **P**artition, choose **A**vailability vs. **C**onsistency; **E**lse (normal operation), choose **L**atency vs. **C**onsistency. Synchronous replicated brokers (`PC/EC`) pay round-trip replication latency on every write; asynchronous edge telemetry (`PA/EL`) delivers sub-millisecond local latency at the cost of eventual consistency.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Fallacies of distributed computing](https://en.wikipedia.org/wiki/Fallacies_of_distributed_computing), [CAP theorem](https://en.wikipedia.org/wiki/CAP_theorem), [Consensus (computer science)](https://en.wikipedia.org/wiki/Consensus_(computer_science))
+- YouTube: [Martin Kleppmann — Distributed Systems 1.1: Introduction](https://www.youtube.com/watch?v=UEAMfLPZZhE)
+- YouTube: [Cockroach Labs — Principles of the CAP Theorem and Distributed Data](https://www.youtube.com/watch?v=ol2T-KbtaWw)
+:::
+
+## Quantitative Performance: Latency, Throughput, Queueing, and Tail Latency
+
+Informal discussions frequently conflate bandwidth with latency or report only average response times. Rigorous protocol evaluation requires four quantitative tools.
+
+First, **Little's Law (1961)** relates the long-term average number of items $L$ inside any stationary queueing system, the average arrival rate $\lambda$, and the average residence time $W$ [@Little1961Queueing]:
+$$L = \lambda W$$
+Applied to the waiting buffer subsystem ($L_q = \lambda W_q$), Little's Law exposes the cost of large backlogs: if a message broker holds $L_q = 10{,}000$ queued sensor frames while sustaining an effective throughput of $\lambda = 100\,\text{frames/s}$, every newly arriving frame experiences an average queueing delay of $W_q = L_q / \lambda = 100\,\text{s}$—making the pipeline unusable for feedback control regardless of raw link speed.
+
+Second, **queueing saturation** under stochastic arrivals explains why running a link or worker pool near 100% capacity destroys latency. For a classical $M/M/1$ queue (random memoryless **Poisson arrivals** at rate $\lambda$, **exponential service times** at rate $\mu$, and utilization $\rho = \lambda/\mu < 1$), the expected total response time (queue wait plus service) is:
+$$W = \frac{1}{\mu - \lambda} = \frac{1/\mu}{1 - \rho}$$
+At $\rho = 0.50$, queueing doubles expected total response time to $2/\mu$. At $\rho = 0.95$, expected response time explodes to $20/\mu$; any transient burst drives queues toward unbounded growth. While periodic robotics control loops behave closer to deterministic $D/D/1$ schedules (low **jitter**, i.e., tiny variance in inter-arrival and completion times), shared networks and multi-sensor pipelines experience bursty contention—so real-time architectures target $\rho \le 0.5\text{--}0.7$ or enforce overwrite-oldest ring buffers.
+
+Third, **tail latency** dominates distributed fan-out architectures [@Dean2013TailAtScale]. Averages ($p_{50}$) hide rare spikes caused by OS preemption, TCP retransmission timeouts, garbage collection pauses, or Wi-Fi contention. Suppose a single RPC or sensor fusion barrier depends on $k = 50$ independent parallel workers, each exhibiting a 99th-percentile latency $p_{99} = 100\,\text{ms}$ while its median is $5\,\text{ms}$. The probability that *at least one* of the 50 requests hits or exceeds its $p_{99}$ latency is:
+$$P(\text{at least one slow}) = 1 - (0.99)^{50} \approx 0.395$$
+Nearly **40% of end-to-end cycles** experience the tail latency! For this reason, Chapter 12 evaluates protocols explicitly on $p_{99}$ and $p_{99.9}$ jitter rather than mean latency alone.
+
+Fourth, the **bandwidth-delay product (BDP)** governs how much unacknowledged data must remain in flight to saturate a link of capacity $C$ (bits/s) and round-trip time $\text{RTT}$ (seconds):
+$$\text{BDP} = C \times \text{RTT}$$
+On a $1\,\text{Gbps}$ local robot Ethernet ($\text{RTT} = 0.2\,\text{ms}$), $\text{BDP} = 25\,\text{KB}$; default socket buffers suffice. On a $100\,\text{Mbps}$ satellite link ($\text{RTT} = 600\,\text{ms}$), $\text{BDP} = 7.5\,\text{MB}$: a protocol limited to an unscaled 64 KiB TCP window (before RFC 7323 window scaling) stalls at less than 1% link utilization, illustrating why satellite and deep-space protocols require window scaling or Disruption-Tolerant Networking custody transfers (Chapter 10).
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Queueing theory](https://en.wikipedia.org/wiki/Queueing_theory), [Little's law](https://en.wikipedia.org/wiki/Little%27s_law), [Bandwidth-delay product](https://en.wikipedia.org/wiki/Bandwidth-delay_product)
+- YouTube: [HiPEAC 2017 — Kathryn McKinley: Tail Latency: Beyond Queuing Theory](https://www.youtube.com/watch?v=F-tY3-9LUTM)
+- YouTube: [Learn Time — Queueing Theory: Little's Law & Why Not to Run at 95% CPU](https://www.youtube.com/watch?v=16E0UiVBfx4)
+:::

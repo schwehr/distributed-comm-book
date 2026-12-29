@@ -1,0 +1,141 @@
+# Messaging Paradigms, Delivery Semantics, and Ordering {#sec-paradigms}
+
+Transport layers move bytes between endpoints; **messaging paradigms** define *who knows about whom*, *when participants must be online*, *how failures are surfaced*, and *what happens when consumers fall behind*. Selecting a middleware architecture begins by matching the physical problem's coupling, delivery, ordering, and backpressure requirements to the right semantic model [@Eugster2003ManyFaces].
+
+## The Four Core Messaging Paradigms
+
+Building on the classic taxonomy of Eugster et al. [@Eugster2003ManyFaces] alongside coordination models such as Linda [@Gelernter1985Linda], distributed communication systems fall into four foundational paradigms, differentiated along three axes of **decoupling**:
+
+- **Space decoupling**: Producers and consumers do not need to know each other's network addresses or identities.
+- **Time decoupling**: Producers and consumers do not need to be executing simultaneously.
+- **Synchronization decoupling**: Producers are not blocked waiting for consumers to process a message, and consumers are notified asynchronously.
+
+| Paradigm | Space Decoupled | Time Decoupled | Sync Decoupled | Cardinality | Prototypical Systems |
+|---|---|---|---|---|---|
+| **Request-Reply / RPC** | $\times$ (targets service/URI) | $\times$ (both online) | $\times$ (usually blocking) | 1-to-1 | ONC RPC, CORBA, gRPC, ROS Services |
+| **Publish-Subscribe (Pub/Sub)** | $\checkmark$ (via topic/content) | Optional (transient vs. durable) | $\checkmark$ | Many-to-many | NDDS, DDS, ROS 2 Topics, LCM, MQTT |
+| **Message / Work Queues** | $\checkmark$ (via queue/broker) | $\checkmark$ (broker persists) | $\checkmark$ | 1-to-1 competing consumer | RabbitMQ, Celery, SQS, NATS JetStream |
+| **Shared State / Tuple Spaces** | $\checkmark$ (associative space) | $\checkmark$ | Producer only (consumers block on `in`/`rd`) | $N$-to-$M$ shared state | Linda, MOOSDB, Zenoh storage, Blackboards |
+
+: The four messaging paradigms classified by decoupling axes and cardinality [@Eugster2003ManyFaces; @Gelernter1985Linda]. {#tbl-four-paradigms}
+
+In **Request-Reply / Remote Procedure Call (RPC)** [@Birrell1984RPC], a caller invokes a remote operation through a local **stub** (auto-generated proxy code) that **marshals** (serializes) arguments into bytes, transmits a request, and awaits a response. RPC maps cleanly to imperative commands ("compute inverse kinematics", "open valve #3"), because the caller immediately learns whether the operation succeeded or failed. Its weakness is tight temporal and spatial coupling: if the server crashes mid-request or ten services must react to one obstacle detection, point-to-point RPC becomes brittle.
+
+In **Publish-Subscribe (Pub/Sub)** [@Eugster2003ManyFaces], publishers emit typed events onto named **topics** (e.g., `/lidar/points`), hierarchical topic trees (`sensors/auv1/#`), or content filters (`temperature > 80`), while subscribers register interest independently. Every matched subscriber receives a logical copy of the event. Pub/sub dominates robotics and telemetry because new diagnostics, loggers, or planners can subscribe dynamically at runtime without modifying the sensor driver.
+
+In **Message / Work Queues**, producers enqueue discrete jobs onto a durable brokered queue, and a pool of **competing workers** pulls jobs so that *each job is processed by a single worker* rather than broadcast to all. Work queues are indispensable for asynchronous cloud pipelines (map tiling, fleet mission scheduling, ML training jobs) where load balancing, retries, and offline buffering matter far more than microsecond determinism. *(Note: Distributed commit logs such as Apache Kafka span both models—delivering pub/sub across independent consumer groups while balancing partition ownership across workers within a single group.)*
+
+In **Shared State / Blackboards / Tuple Spaces** [@Gelernter1985Linda], processes read, write, and query a logically shared key-value or associative tuple repository. Rather than tracking a stream of delta messages, a late-joining planner simply reads the latest pose or obstacle map directly from the shared space—an idiom central to `MOOSDB` (created by Paul Newman at MIT and further developed at Oxford), CMU's early blackboards, and Eclipse Zenoh's queryable storage. Notice in @tbl-four-paradigms that classic Linda tuple spaces decouple producers in synchronization, whereas consumers calling `in()` or `rd()` block synchronously until a matching tuple arrives [@Eugster2003ManyFaces].
+
+```{mermaid}
+%%| label: fig-paradigms-seq
+%%| fig-cap: "Interaction timelines for RPC, Topic Pub/Sub, Competing-Consumer Work Queues, and Shared State."
+sequenceDiagram
+  participant C as Client / Producer
+  participant M as Broker / Shared Space
+  participant W1 as Worker / Sub 1
+  participant W2 as Worker / Sub 2
+
+  Note over C,W1: 1. Request-Reply (RPC)
+  C->>W1: Call(args)
+  W1-->>C: Return(result)
+
+  Note over C,W2: 2. Publish-Subscribe (1-to-many fan-out)
+  C->>M: Publish(/imu, msg)
+  M-->>W1: Deliver(msg)
+  M-->>W2: Deliver(msg)
+
+  Note over C,W2: 3. Work Queue (1-to-1 competing consumer)
+  C->>M: Enqueue(job_42)
+  M->>W1: Dispatch(job_42)
+  Note right of W2: W2 does not receive job_42
+  W1-->>M: Ack(job_42)
+
+  Note over C,W2: 4. Shared State / Tuple Space
+  C->>M: Write(pose, x_t)
+  W2->>M: Read(pose)
+  M-->>W2: Return(x_t)
+```
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Remote procedure call](https://en.wikipedia.org/wiki/Remote_procedure_call), [Publish–subscribe pattern](https://en.wikipedia.org/wiki/Publish%E2%80%93subscribe_pattern), [Tuple space](https://en.wikipedia.org/wiki/Tuple_space)
+- YouTube: [Martin Kleppmann — Distributed Systems 1.3: RPC (Remote Procedure Call)](https://www.youtube.com/watch?v=S2osKiqQG9s)
+- YouTube: [Kaushal Bhardwaj — Publish Subscribe System (An Indirect Communication Approach)](https://www.youtube.com/watch?v=deIcXq29QkQ)
+:::
+
+## Delivery Guarantees and Idempotency
+
+No topic generates more architectural confusion than delivery semantics. In the classic **Two Generals' Problem** [@Akkoyunlu1975Constraints; @Gray1978Notes], two allied armies on opposite hills must attack simultaneously, communicating only via messengers who can be captured in the valley between them: every message requires an acknowledgment, and every acknowledgment requires an acknowledgment ad infinitum, proving that two endpoints can never achieve 100% common knowledge over an unreliable channel. Because physical networks can drop *either* a message *or* its acknowledgment, distributed protocols offer three fundamental delivery guarantees:
+
+1. **At-Most-Once ("Fire and Forget")**: The sender transmits the message once (e.g., DDS `BEST_EFFORT`—no retransmission) and never retries. A message arrives zero or one times: it is never duplicated, but may be lost silently. *Ideal for high-frequency state telemetry* (100 Hz IMU or 30 Hz camera frames) where a lost sample is immediately replaced by a newer measurement.
+2. **At-Least-Once**: The sender buffers the message and retries until it receives a positive acknowledgment (`ACK`). Because the `ACK` itself can be lost after the receiver already processed the message, the receiver may receive the same message *multiple times*. *Ideal for durable work queues and command dispatch*, provided receivers handle duplicates safely.
+3. **Effectively-Once (Often Called "Exactly-Once")**: True physical exactly-once *transmission* over an unreliable link is impossible. What systems like Kafka transactions or idempotent RPC gateways actually achieve is **effectively-once state mutation**: combining *at-least-once* transport delivery with **idempotent receivers** and deduplication logs.
+
+An operation $f$ is **idempotent** if applying it repeatedly produces the same state as applying it once:
+$$f(f(x)) = f(x)$$
+Setting `target_heading = 90 deg` is naturally idempotent; `rotate_relative(+15 deg)` is **not**. In production work queues (Chapter 8), engineers convert non-idempotent commands into effectively-once outcomes using unique idempotency keys (`msg_uuid`) stored within a bounded retention window alongside the domain update—or via the **transactional outbox** pattern, where a service commits both domain state and an outbox event row in a single local **ACID** (Atomic, Consistent, Isolated, Durable) database transaction before a relay publishes to the broker.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Two Generals' Problem](https://en.wikipedia.org/wiki/Two_Generals%27_Problem), [Idempotence](https://en.wikipedia.org/wiki/Idempotence), [Two-phase commit protocol](https://en.wikipedia.org/wiki/Two-phase_commit_protocol)
+- YouTube: [Martin Kleppmann — Distributed Systems 2.1: The Two Generals Problem](https://www.youtube.com/watch?v=MDuWnzVnfpI)
+- YouTube: [Studying With Alex — Idempotency, a Key Term in Distributed Systems](https://www.youtube.com/watch?v=QhTj3Ax98sY)
+:::
+
+## Ordering, Causality, and Logical Clocks
+
+When multiple processes emit messages across asynchronous links, network delays can reorder messages arbitrarily. Even if Node $A$ reports *"obstacle detected"* and triggers Node $B$ to command *"emergency stop"*, a third observer Node $C$ might receive *"emergency stop"* before *"obstacle detected"* unless the protocol or application tracks ordering.
+
+Messaging systems provide four progressively stronger ordering guarantees:
+
+1. **Unordered**: Messages arrive in arbitrary arrival order (raw UDP datagrams).
+2. **Per-Sender FIFO Order**: Messages sent by a single producer on a single channel arrive in emission order (TCP, DDS/RTPS per-writer `SequenceNumber`s, Kafka per-partition order).
+3. **Causal Order**: Derived from Leslie Lamport's **happened-before** relation ($\to$) [@Lamport1978Clocks]. Event $a$ causally precedes $b$ ($a \to b$) if $a$ precedes $b$ in the same process, $a$ is sending a message whose receipt is $b$, or by transitivity. If $a \to b$, every observer delivers $a$ before $b$; concurrent events ($a \parallel b$) may be delivered in any order.
+4. **Total Order (Atomic Broadcast)**: Every correct subscriber delivers *all* messages—even from concurrent senders—in the exact same global sequence, proven equivalent in computational power to distributed consensus [@Chandra1996FailureDetectors; @Fischer1985FLP].
+
+To track causality without relying on drifting physical wall clocks, distributed systems employ **logical clocks**:
+
+- **Lamport Timestamps (1978)** [@Lamport1978Clocks]: Each process $P_i$ maintains a scalar counter $C_i$. Rule 1 (local/send event): increment $C_i \leftarrow C_i + 1$ before executing the event or attaching $C_i$ to an outgoing message. Rule 2 (receive event at $P_j$): set $C_j \leftarrow \max(C_j, t_{\text{msg}}) + 1$. Lamport clocks guarantee $a \to b \implies C(a) < C(b)$, *but the converse fails*: $C(a) < C(b)$ does not distinguish causal dependence from concurrency.
+- **Vector Clocks (1988–1989)** [@Fidge1988Timestamps; @Mattern1989VirtualTime]: Independently formulated by Colin Fidge and Friedemann Mattern, each of $N$ processes maintains an integer array $V_i[1 \dots N]$ initialized to zeros:
+  1. **Local event at $P_i$**: increment $V_i[i] \leftarrow V_i[i] + 1$.
+  2. **Send event at $P_i$**: increment $V_i[i] \leftarrow V_i[i] + 1$, then attach $V_i$ to the message.
+  3. **Receive event at $P_j$ with $V_{\text{msg}}$**: update every element $V_j[k] \leftarrow \max(V_j[k], V_{\text{msg}}[k])$ for all $k \in \{1,\dots,N\}$, **and then increment $V_j[j] \leftarrow V_j[j] + 1$**.
+  Because $V_j[j]$ strictly advances on receipt, vector clocks preserve the exact partial order: $a \to b \iff V(a) < V(b)$ (all entries $\le$ and at least one strictly $<$). The cost is $O(N)$ metadata per message, making pure vector clocks practical for modest participant counts while physical/logical hybrids (Chapter 11) scale to large robotics fleets.
+
+| Step | Event Trace | Lamport Clock | Vector Clock $[P_1, P_2]$ | Causal Interpretation |
+|---|---|---|---|---|
+| $e_1$ | $P_1$ sends $m_1$ to $P_2$ | $C_1 = 1$ | $[1, 0]$ | Origin of message $m_1$ |
+| $e_2$ | $P_2$ performs local compute (before receiving $m_1$) | $C_2 = 1$ | $[0, 1]$ | $e_1 \parallel e_2$: neither vector dominates |
+| $e_3$ | $P_2$ receives $m_1$ | $C_2 = \max(1, 1) + 1 = 2$ | $[\max(0,1), \max(1,0)+1] = [1, 2]$ | $e_1 \to e_3$ ($[1,0] < [1,2]$) and $e_2 \to e_3$ |
+| $e_4$ | $P_1$ performs local compute | $C_1 = 2$ | $[2, 0]$ | $e_4 \parallel e_3$, even though $C(e_4) = C(e_3) = 2$ |
+
+: Worked two-process comparison of Lamport timestamps versus vector clocks. {#tbl-logical-clocks}
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Lamport timestamp](https://en.wikipedia.org/wiki/Lamport_timestamp), [Vector clock](https://en.wikipedia.org/wiki/Vector_clock), [Atomic broadcast](https://en.wikipedia.org/wiki/Atomic_broadcast)
+- YouTube: [Prof. Lindsey Kuper (UC Santa Cruz CSE138) — Partial Orders, Total Orders, Lamport & Vector Clocks](https://www.youtube.com/watch?v=UqY1tF3zxjc)
+- YouTube: [Dr. Nitin Naik — Lamport's Logical Clocks for Ordering of Events](https://www.youtube.com/watch?v=lFXkK5A47kE)
+:::
+
+## Flow Control, Backpressure, and Queue Eviction Semantics
+
+Every real communication link has finite buffer memory. When a camera publishes 30 frames per second and a perception node can only process 15 frames per second, the intermediate queue fills. What happens *at the moment the buffer is full* is one of the sharpest dividing lines between enterprise work queues and real-time robotics middleware:
+
+1. **Backpressure / Block Producer** (`KEEP_ALL` + flow control): Downstream capacity limits throttle upstream transmission—via TCP window zeroing, AMQP 1.0 link-credit `FLOW` frames, RabbitMQ `connection.blocked` memory/disk alarms (alongside consumer `basic.qos` prefetch limits), or blocking `write()`. *Essential for work queues* so no billed task or financial record is dropped—but *lethal in real-time robotics*, because blocking a shared sensor driver stalls every *other* healthy subscriber (such as the safety-critical obstacle-avoidance loop). By contrast, log-based systems like Kafka decouple slow consumers onto disk retention instead of blocking producers.
+2. **Tail-Drop / Drop-Newest**: Incoming messages are discarded once the queue is full while older queued messages remain. Default in many network routers and naive FIFO queues, tail-drop is suboptimal for control loops because the robot processes stale measurements from seconds ago while discarding fresh sensor observations.
+3. **Head-Drop / Overwrite-Oldest** (`KEEP_LAST` with depth $k$, e.g., $k=1$): The newest sample evicts the oldest unread sample in a circular ring buffer. Thus, whenever a slow controller wakes up, it immediately reads the *freshest* state of the physical world with bounded memory and zero backpressure onto the producer.
+
+| Eviction / Flow Policy | Behavior When Queue Full | Producer Impact | Freshness of Delivered Data | Primary Domain |
+|---|---|---|---|---|
+| **Backpressure (Block)** | Producer blocks or receives NACK | Slowed to slowest consumer | Complete history, high lag | Work queues (RabbitMQ, AMQP 1.0), TCP file transfer |
+| **Tail-Drop (Drop-Newest)** | Incoming message discarded | Unblocked | Poor (stale items sit in queue) | Simple network buffers, naive FIFOs |
+| **Overwrite-Oldest (`KEEP_LAST`)** | Oldest buffered item overwritten | Never blocked | **Optimal (always latest state)** | Control loops (`Ach`, DDS `KEEP_LAST(1)`, LCM) |
+
+: Buffer overflow semantics and their suitability across domains. {#tbl-eviction-semantics}
+
+Understanding the orthogonality between **History** (`KEEP_LAST(k)` vs. `KEEP_ALL`) and **Reliability** (`BEST_EFFORT` vs. `RELIABLE`) resolves a classic beginner pitfall: configuring a ROS 2 or DDS actuator command subscriber with `RELIABLE` + `KEEP_ALL` (and large `ResourceLimits`) turns a transient Wi-Fi fade into a burst of stale, queued velocity commands executing seconds too late—whereas `BEST_EFFORT` + `KEEP_LAST(1)` ensures the controller acts strictly on current reality (and `RELIABLE` + `KEEP_LAST(1)` delivers guaranteed latest-state updates without unbounded stale backlogs).
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Flow control (data)](https://en.wikipedia.org/wiki/Flow_control_(data)), [Head-of-line blocking](https://en.wikipedia.org/wiki/Head-of-line_blocking), [Circular buffer](https://en.wikipedia.org/wiki/Circular_buffer)
+- YouTube: [Learn Time — Backpressure in Distributed Systems](https://www.youtube.com/watch?v=bRstysTyQ3c)
+- YouTube: [Learn Time — Flow Control in Distributed Streaming Systems Explained](https://www.youtube.com/watch?v=Vwb_rliN_2k)
+:::

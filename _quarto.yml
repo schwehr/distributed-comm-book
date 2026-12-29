@@ -11,6 +11,10 @@ book:
   downloads: [pdf]
   chapters:
     - index.qmd
+    - part: "Part I: First Principles"
+      chapters:
+        - chapters/01-foundations.qmd
+        - chapters/02-paradigms-and-semantics.qmd
     - references.qmd
 
 bibliography: references.bib
