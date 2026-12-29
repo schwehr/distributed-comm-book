@@ -66,16 +66,20 @@ NDDS broke decisively with both CORBA ORBs and CMU's centralized `central` serve
 ```{mermaid}
 %%| label: fig-corba-vs-ndds
 %%| fig-cap: "Architectural contrast: CORBA's object-centric RPC over TCP/IIOP versus NDDS's brokerless data-centric pub/sub over UDP."
-flowchart LR
-  subgraph C["CORBA (Object-Centric RPC)"]
-    CL["Client Stub"] -->|"IIOP / TCP Method Call"| ORB["Server ORB + POA"]
+%%| fig-width: 5.8
+flowchart TD
+  subgraph C["CORBA RPC"]
+    direction LR
+    CL["Client Stub"] -->|"IIOP / TCP Call"| ORB["Server ORB + POA"]
     ORB --> OBJ["Stateful Remote Object"]
   end
-  subgraph N["NDDS (Data-Centric Pub/Sub)"]
+  subgraph N["NDDS Pub/Sub"]
+    direction LR
     SRC1["Primary Source (Strength 10)"] -->|"UDP Unicast/Multicast"| SNK1["Control Sink (Deadline 10 ms)"]
     SRC2["Backup Source (Strength 5)"] -.->|"Automatic Failover"| SNK1
     SRC1 -->|"Direct Fan-Out"| SNK2["Logger Sink"]
   end
+  C ~~~ N
 ```
 
 By 2001--2003, RTI—together with Dutch naval-systems contractor Hollandse Signaalapparaten (Signaal, later **Thales**), whose team had developed a complementary real-time pub/sub layer called **SPLICE**—brought the data-centric architecture to the Object Management Group. Adopted as **OMG DDS 1.0** in June 2003 and formally published in June 2004 [@PardoCastellote2003DDS], NDDS's Sources, Sinks, strengths, deadlines, and UDP wire model directly formed the bedrock of modern industrial and robotics pub/sub middleware.

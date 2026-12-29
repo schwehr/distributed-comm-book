@@ -121,6 +121,10 @@ Selecting a distributed communications protocol by intuition or framework popula
 
 : Group I evaluation properties covering wire dissectors, recording/replay, and distributed observability (`P49`--`P54`). {#tbl-props-i}
 
+```{=latex}
+\Needspace{14\baselineskip}
+```
+
 ### Group J: Ecosystem, Portability, Licensing, and Longevity (`P55`--`P60`)
 
 | ID | Property | Operational Definition / Metric | Primary System Impact |
@@ -150,7 +154,7 @@ How do these sixty properties interact across physical hardware and radio regime
 ![Analytic control-plane scaling model comparing quadratic $O(N^2 E)$ SEDP pairwise endpoint synchronization against $O(NE)$ sparse-matching routed/server discovery for $E = 20$ endpoints per node.](../figures/discovery_scaling_overhead.png){#fig-discovery-scaling}
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
-- Wikipedia: [Throughput](https://en.wikipedia.org/wiki/Throughput), [Scalability](https://en.wikipedia.org/wiki/Scalability), [Robotics](https://en.wikipedia.org/wiki/Robotics)
+- Wikipedia: [Network throughput](https://en.wikipedia.org/wiki/Network_throughput), [Scalability](https://en.wikipedia.org/wiki/Scalability), [Robotics](https://en.wikipedia.org/wiki/Robotics)
 - YouTube: [Aced (formerly Exponent) — Design a Distributed Message Queue - System Design Mock Interview](https://www.youtube.com/watch?v=ZwwYgiT9GH0)
 :::
 

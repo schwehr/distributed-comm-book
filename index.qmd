@@ -70,6 +70,6 @@ This structural coupling explains why the evaluation taxonomy in Chapter 12 span
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
 - Wikipedia: [Message queue](https://en.wikipedia.org/wiki/Message_queue), [Robot Operating System](https://en.wikipedia.org/wiki/Robot_Operating_System), [Wireless sensor network](https://en.wikipedia.org/wiki/Wireless_sensor_network)
-- YouTube: [Distributed System | Publish Subscribe system (an Indirect communication approach)](https://www.youtube.com/watch?v=deIcXq29QkQ)
-- YouTube: [The Construct — DDS Monitoring for ROS 2 (Robotics Developers Open Class 187)](https://www.youtube.com/watch?v=gnrcmqOSZys)
+- YouTube: [Arihant Online Academy — Architecture For Distributed Systems | Architecture Styles | Lecture 02](https://www.youtube.com/watch?v=KVUkVnePSD4)
+- YouTube: [The Construct Robotics Institute — DDS Monitoring for ROS 2 (Robotics Developers Open Class 187)](https://www.youtube.com/watch?v=gnrcmqOSZys)
 :::

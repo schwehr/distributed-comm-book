@@ -52,7 +52,7 @@ Radio waves attenuate catastrophically in seawater ($<1\text{ m}$ at 2.4 GHz), a
 
 - **Underwater Acoustic Communications (`NATO JANUS` & `MIT/WHOI DCCL`)**: Acoustic waves propagate at only $\sim 1{,}500\text{ m/s}$ ($10^5\times$ slower than RF/fiber), suffer extreme Doppler spread and surface/seabed multipath echoes, and leave usable bands restricted to kilohertz frequencies offering **50 bps to a few kbps** over multi-kilometer ranges:
   - **NATO JANUS (`STANAG 4748` / ANEP-87)** [@Potter2014JANUS] defines the first open international underwater acoustic signaling standard ($9.44\text{--}13.6\text{ kHz}$ frequency-hopped BFSK around an `11.52 kHz` center frequency, carrying a 64-bit baseline packet + Cargo extensions) for cross-vendor discovery, emergency distress, and language negotiation between heterogeneous naval/civilian AUVs and modems.
-  - **MIT/WHOI DCCL (Dynamic Compact Control Language)** [@Schneider2010DCCL; @Schneider2015DCCL] compiles structured Protobuf schemas into unaligned **whole-bit bounded-integer packed** frames (allocating $\lceil \log_2((\text{max}-\text{min})\cdot 10^{\text{precision}} + 2)\rceil$ bits per bounded numeric field rather than arithmetic coding, which appears only in specialized research derivatives) across configurable `max_bytes` budgets (often `32 B` for WHOI Micro-Modem FSK Rate 0 slots up to `250 B+`)—stripping field tags and varints so AUV state updates bridge cleanly into `MOOS-IvP` or ROS 2.
+  - **MIT/WHOI DCCL (Dynamic Compact Control Language)** [@Schneider2010DCCL; @Schneider2015DCCL] compiles structured Protobuf schemas into unaligned **whole-bit bounded-integer packed** frames (allocating $\lceil \log_2((\text{max}-\text{min})\cdot 10^{\text{precision}} + 1)\rceil$ bits for required bounded numeric fields, or $+2$ inside the logarithm for optional fields reserving an unset state---rather than arithmetic coding, which appears only in specialized research derivatives) across configurable `max_bytes` budgets (often `32 B` for WHOI Micro-Modem FSK Rate 0 slots up to `250 B+`)—stripping field tags and varints so AUV state updates bridge cleanly into `MOOS-IvP` or ROS 2.
 - **Delay-Tolerant Networking (`BPv6`, `BPv7`, `LTP`, and `CGR`)** [@Burleigh2003DTN]: Built for deep-space probes, polar buoy moorings, and surfacing AUVs that never enjoy simultaneous end-to-end paths, DTN inserts a persistent **Bundle Layer** atop heterogeneous link transports (@fig-dtn-architecture):
   - **Bundle Protocol v6** (**RFC 5050** [@Scott2007BPv6]) provided built-in **hop-by-hop custody transfer** alongside SDNV encodings. **Bundle Protocol v7 (`BPv7`)** (**RFC 9171** [@Burleigh2022BPv7]) modernized framing with **CBOR** encoding [@Bormann2020CBOR] and decoupled security (**`BPSec`**, **RFC 9172** [@Birrane2022BPSec]), while deliberately **removing native custody transfer from the core protocol** due to fragmentation/timer pathologies—delegating hop-by-hop reliability to Convergence Layer Adapters (`LTP`, `TCPCL`) or modular extensions such as Bundle-in-Bundle Encapsulation (`BIBE`) and CCSDS Compressed Custody Signals (`CCS`).
   - Beneath BPv7, the **Licklider Transmission Protocol (`LTP`)** (**RFC 5326** [@Ramadas2008LTP]) avoids multi-way connection establishment entirely, classifying payload portions as reliable `Red` segments (repaired via selective block reports across minutes-long deep-space RTTs) or best-effort `Green` telemetry.
@@ -61,10 +61,12 @@ Radio waves attenuate catastrophically in seawater ($<1\text{ m}$ at 2.4 GHz), a
 ```{mermaid}
 %%| label: fig-dtn-architecture
 %%| fig-cap: "Delay-Tolerant Networking store-carry-forward Bundle Layer bridging intermittent acoustic, RF, and optical space links."
-flowchart LR
-  AUV["Subsea AUV (Acoustic / Surfacing RF)"] -->|"DCCL / UDPCL"| Relay["Surface Buoy DTN Node (SSD Store + CGR)"]
-  Relay -->|"Opportunistic Satellite / LTP (RFC 5326)"| Ground["Ground Station DTN Gateway (BPv7 RFC 9171)"]
-  Ground -->|"TCPCL / Kafka Ingest"| Sci["Science & Fleet Operations Center"]
+%%| fig-width: 3.4
+%%| fig-height: 5.4
+flowchart TD
+  AUV["Subsea AUV<br/>(Acoustic / RF)"] -->|"DCCL / UDPCL"| Relay["Surface Buoy DTN<br/>(SSD Store + CGR)"]
+  Relay -->|"Sat / LTP (RFC 5326)"| Ground["Ground Station DTN<br/>(BPv7 RFC 9171)"]
+  Ground -->|"TCPCL / Kafka"| Sci["Science & Fleet Ops"]
 ```
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}

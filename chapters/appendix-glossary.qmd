@@ -30,13 +30,13 @@ This reference glossary consolidates key acronyms, wire primitives, and theoreti
 : Delay-Tolerant Networking *Bundle Protocol*. BPv7 modernizes store-carry-forward bundles with CBOR encoding (`RFC 8949`) and external `BPSec` (`RFC 9172`) security while delegating custody reliability to convergence layers or extensions.
 
 **`BRS` (Bit Rate Switch, `CAN-FD`)**
-: Control bit in CAN-FD frames transitioning from the $\le 1\text{ Mbps}$ arbitration phase into the high-speed `2--8 Mbps` payload data phase.
+: Control bit in CAN-FD frames transitioning from the $\le 1\text{ Mbps}$ arbitration phase into the high-speed $2\text{--}8\text{ Mbps}$ payload data phase.
 
 **CAN / CAN-FD / CANopen**
 : Differential 2-wire serial bus using non-destructive bitwise `CSMA/CR` priority arbitration (`ISO 11898`). CAN-FD expands frames from 8 to 64 bytes; CANopen (`CiA 301/402`) adds real-time `PDO` and service `SDO` profiles.
 
-**CAP / PACELC Theorems**
-: Distributed data theorems proving that under a network partition (`P`), systems trade Consistency (`C`) vs. Availability (`A`), and even without partitions (`E`), systems trade Latency (`L`) vs. Consistency (`C`).
+**CAP Theorem / PACELC Formulation**
+: Distributed data principles establishing that under a network partition (`P`), systems trade Consistency (`C`) vs. Availability (`A`) (*CAP Theorem*), and even without partitions (*Else*, `E`), systems trade Latency (`L`) vs. Consistency (`C`) (*PACELC Formulation*).
 
 **CBOR (`RFC 8949`)**
 : Concise Binary Object Representation---compact binary JSON-model serialization standardized in CoAP, LwM2M, and DTN BPv7.
@@ -90,19 +90,19 @@ This reference glossary consolidates key acronyms, wire primitives, and theoreti
 : Generalized Precision Time Protocol---Layer-2 (`EtherType 0x88F7`) hardware-timestamped clock synchronization profile for IEEE TSN locking nodes to $<1\,\mu\text{s}$.
 
 **`HLC` (Hybrid Logical Clock)**
-: Timestamp pairing physical wall time with bounded logical counters ($0 \le l - pt \le \epsilon$) preserving Lamport causality across WAN systems.
-
-**`IDL` (Interface Definition Language)**
-: Language-neutral declarative schema defining wire structs, services, and `@key` fields across CORBA, DDS, and ROS 2.
+: Distributed timestamp pair $(l, c)$ pairing node physical time ($pt$) with bounded logical tracking ($l = \max(l_{\text{prev}}, pt, l_{\text{msg}})$, logical tie-breaker $c$) satisfying $0 \le l - pt \le \epsilon$ (for bounded clock skew $\epsilon$) and preserving Lamport causality across WAN systems.
 
 **`iceoryx` / `iceoryx2` (`Eclipse`)**
 : Zero-copy shared-memory IPC middleware passing immutable loaned chunk pointers across co-located processes (`RouDi` daemon in C++ `iceoryx`; decentralized lock-free Rust mailboxes in `iceoryx2`).
+
+**`IDL` (Interface Definition Language)**
+: Language-neutral declarative schema defining wire structs, services, and `@key` fields across CORBA, DDS, and ROS 2.
 
 **`IPT` (InterProcess Toolkit)**
 : CMU Navlab (Gowdy, 1996) C++ robotics messaging successor to `TCX` decoupling transport plugins (TCP, VxWorks/shared memory) from `TCX`-style format-string marshalling.
 
 **JANUS (`NATO STANAG 4748` / `ANEP-87`)**
-: Open international underwater acoustic discovery and signaling protocol (`9.44--13.6 kHz` FH-BFSK around `11.52 kHz`, 64-bit baseline).
+: Open international underwater acoustic discovery and signaling protocol ($9.44\text{--}13.6\text{ kHz}$ FH-BFSK around `11.52 kHz`, 64-bit baseline).
 
 **JAUS (`SAE AS5669A` / `AS5710`)**
 : *Joint Architecture for Unmanned Systems* standardizing transport and modular service messages across defense ground/air robotics.
@@ -129,7 +129,7 @@ This reference glossary consolidates key acronyms, wire primitives, and theoreti
 : Multimodal container log format (default `rosbag2` storage format from ROS 2 Iron Irwini onward) bundling CDR/Protobuf/JSON messages with embedded schemas and chunk compression.
 
 **`ML-KEM` / `ML-DSA` (`NIST FIPS 203 / 204`)**
-: Post-quantum lattice key encapsulation (`FIPS 203`, replacing ECDH) and digital signatures (`FIPS 204`, replacing ECDSA) standardized by NIST in 2024 with significantly larger handshake keys, ciphertexts, and signatures (`768--4,627 B`).
+: Post-quantum lattice key encapsulation (`FIPS 203`, replacing ECDH) and digital signatures (`FIPS 204`, replacing ECDSA) standardized by NIST in 2024 with significantly larger handshake keys, ciphertexts, and signatures ($768\text{--}4{,}627\text{ B}$).
 
 **MOOS-IvP**
 : Oxford/MIT marine autonomy architecture coupling a central `MOOSDB` state blackboard with Interval Programming (`IvP`) multi-objective optimization.
@@ -155,8 +155,11 @@ This reference glossary consolidates key acronyms, wire primitives, and theoreti
 **`RMW` / `rcl` (`ROS 2`)**
 : Layered ROS 2 architecture (`rcl` C core above `rmw` middleware abstraction) decoupling user nodes from Fast DDS, Cyclone DDS, RTI Connext, and `rmw_zenoh_cpp`.
 
-**RTC (CMU Real-Time Communications)**
-: Family of Carnegie Mellon/NREC/SEI real-time messaging frameworks (distinct from OMG Robot Technology Component and browser WebRTC).
+**RTC (CMU NREC Real-Time Communications)**
+: Jorgen Pedersen's late-1990s Carnegie Mellon NREC C/C++ shared-memory and real-time middleware extending `IPT` (distinct from CMU SEI's 1995 `RT-PS`, OMG Robot Technology Component, and browser WebRTC).
+
+**RT-PS (CMU SEI Real-Time Publisher/Subscriber)**
+: Rajkumar, Gagliardi, and Sha (1995) real-time publish-subscribe IPC model using typed numeric distribution tags and daemons at CMU's Software Engineering Institute, co-informing OMG DDS.
 
 **RTPS (`DDSI-RTPS 2.5`)**
 : Standardized OMG wire protocol under DDS defining 20-byte headers, submessages (`DATA`, `HEARTBEAT`, `ACKNACK`, `GAP`), UDP ports, and `SPDP`/`SEDP` discovery.
@@ -179,8 +182,8 @@ This reference glossary consolidates key acronyms, wire primitives, and theoreti
 **SWIM**
 : Scalable Weakly-consistent Infection-style Process Group Membership---$O(1)$ per-node `ping`/`ping-req`/`suspect` failure detection with $O(\log N)$ epidemic gossip.
 
-**TCA / TCM / TCX / TDL (`CMU`)**
-: Foundational Carnegie Mellon University robotics architectures (`Task Control Architecture` -> `TCX` sockets -> `IPC` pub/sub + `TDL`/`TCM` task-tree execution).
+**TCA / TCX / IPC / TCM / TDL (`CMU`)**
+: Foundational Carnegie Mellon University robotics architectures (`Task Control Architecture` $\rightarrow$ `TCX` sockets $\rightarrow$ `IPC` pub/sub + `TDL`/`TCM` task-tree execution).
 
 **Trickle (`RFC 6206`)**
 : Adaptive polite-gossip suppression timer $[I_{\min}, I_{\max}]$ balancing steady-state energy savings against rapid inconsistency propagation.

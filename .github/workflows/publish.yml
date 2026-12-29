@@ -11,12 +11,10 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: "pages"
-  cancel-in-progress: true
+  group: "build-${{ github.event.pull_request.number || github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -30,8 +28,15 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install Python dependencies for figure generation and checks
-        run: python3 -m pip install --no-cache-dir matplotlib numpy
+      - name: Install headless Chrome runtime libraries for Mermaid rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libnss3 libnspr4 libgbm1 libatk1.0-0 libatk-bridge2.0-0 \
+            libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 \
+            libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 poppler-utils
+          sudo apt-get install -y --no-install-recommends libasound2t64 || \
+            sudo apt-get install -y --no-install-recommends libasound2
 
       - name: Set up Quarto and TinyTeX
         uses: quarto-dev/quarto-actions/setup@v2
@@ -40,11 +45,13 @@ jobs:
 
       - name: Install required LaTeX packages and headless Chrome for Mermaid PDF rendering
         run: |
+          echo "$HOME/.TinyTeX/bin/x86_64-linux" >> "$GITHUB_PATH"
           export PATH="$HOME/.TinyTeX/bin/x86_64-linux:$HOME/bin:$PATH"
+          PKGS="koma-script xurl microtype booktabs longtable tcolorbox framed fvextra graphics etoolbox amsmath float amsfonts xcolor hyperref geometry pgf environ pdfcol fontspec unicode-math lualatex-math lm selnolig bookmark upquote caption adjustbox collectbox needspace"
           if command -v tlmgr >/dev/null 2>&1; then
-            tlmgr install koma-script xurl microtype booktabs longtable tcolorbox framed fvextra graphics etoolbox amsmath float amsfonts xcolor hyperref geometry pgf environ pdfcol fontspec unicode-math lualatex-math lm
+            tlmgr install $PKGS
           else
-            quarto call tlmgr install koma-script xurl microtype booktabs longtable tcolorbox framed fvextra graphics etoolbox amsmath float amsfonts xcolor hyperref geometry pgf environ pdfcol fontspec unicode-math lualatex-math lm
+            quarto call tlmgr install $PKGS
           fi
           quarto install chrome-headless-shell --no-prompt
           quarto check
@@ -55,10 +62,13 @@ jobs:
       - name: Render Quarto Book (HTML and PDF)
         run: quarto render
 
-      - name: Verify both HTML and PDF outputs were built
+      - name: Verify both HTML and PDF outputs were built cleanly
         run: |
           test -f _book/index.html
           test -s _book/Distributed-Communications-Protocols.pdf
+          grep -q "Distributed-Communications-Protocols.pdf" _book/index.html
+          python3 -c "import pathlib, re; bad=[h.name for h in pathlib.Path('_book').rglob('*.html') if re.search(r'\?@(?:fig|tbl|sec|eq)-', h.read_text(encoding='utf-8', errors='ignore'))]; assert not bad, bad"
+          pdfinfo _book/Distributed-Communications-Protocols.pdf | grep Pages
           ls -lh _book/index.html _book/Distributed-Communications-Protocols.pdf
 
       - name: Upload PDF artifact
@@ -77,6 +87,12 @@ jobs:
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

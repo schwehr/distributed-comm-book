@@ -28,13 +28,14 @@ A raw message queue moves bytes reliably; a **distributed work queue** layers ta
 ```{mermaid}
 %%| label: fig-celery-architecture
 %%| fig-cap: "Celery work-queue topology separating Producers, Broker (RabbitMQ/Redis), Competing Worker Pool, and Result Backend."
-flowchart LR
+%%| fig-width: 5.8
+flowchart TD
   App["Fleet API / Mission Uploader"] -->|"Task Message + UUID"| Broker["Broker (RabbitMQ AMQP / Redis)"]
-  Broker -->|"Prefetch-Bounded Delivery"| W1["Celery Worker 1 (SLAM Post-Proc)"]
-  Broker -->|"Competing Consumer"| W2["Celery Worker 2 (Point-Cloud Tile)"]
-  W1 -->|"Store Status / Return Value"| Res["Result Backend (Redis / PostgreSQL)"]
-  W2 -->|"Store Status / Return Value"| Res
-  W1 -.->|"Retry on Exception (eta / countdown)"| Broker
+  Broker -->|"Prefetch-Bounded Delivery"| W1["Celery Worker 1<br/>(SLAM Post-Processing)"]
+  Broker -->|"Competing Consumer"| W2["Celery Worker 2<br/>(Point-Cloud Tiling)"]
+  W1 -->|"Store Status / Result"| Res["Result Backend (Redis / PostgreSQL)"]
+  W2 -->|"Store Status / Result"| Res
+  W1 -.->|"Retry on Exception (countdown)"| Broker
 ```
 
 As @fig-celery-architecture illustrates, Celery cleanly separates three concerns: **Brokers** (RabbitMQ for AMQP durability or Redis for ultra-fast in-memory dispatch), **Worker Pools** (prefork, gevent, or threads), and optional **Result Backends**. Production mastery of Celery hinges on subtle delivery guarantees (extending Chapter 2's semantics):
@@ -54,7 +55,7 @@ Where long-lived workflows span days, human approvals, or external API failures 
 
 Traditional brokers delete each message as soon as its consumer acknowledges delivery. Starting around 2011 at LinkedIn, **Apache Kafka** [@Kreps2011Kafka; @KafkaDocs] inverted this model by making the broker a distributed, **append-only, partitioned commit log**:
 
-1. **Log Semantics & Zero-Copy Retention**: Topics are sharded into ordered partitions stored sequentially on disk. On **`PLAINTEXT`** listeners, Kafka streams page-cache slices directly to the NIC via OS `sendfile()` kernel zero-copy—though enabling standard JVM **TLS** breaks classic `sendfile()` by copying plaintext through user-space `SSLEngine` encryption buffers unless Linux Kernel TLS (`kTLS`) offload is configured. Retention is time- or size-bounded (days to infinity via tiered object storage) rather than deleted on read.
+1. **Log Semantics & Zero-Copy Retention**: Topics are sharded into ordered partitions stored sequentially on disk. On **`PLAINTEXT`** listeners, Kafka streams page-cache slices directly to the NIC via OS `sendfile()` kernel zero-copy—whereas enabling broker **TLS** forces the JVM's user-space `SSLEngine` to copy and encrypt buffers in user memory, disabling kernel `sendfile()` unless TLS is offloaded externally (for instance, via a native/kTLS proxy sidecar). Retention is time- or size-bounded (days to infinity via tiered object storage) rather than deleted on read.
 2. **Consumer Offsets & Independent Replay**: Each **Consumer Group** tracks only an integer `offset` per partition. Two independent pipelines—say, real-time anomaly detection and an offline ML training backfill—read the *exact same log* at completely different speeds without contending or duplicating broker storage.
 3. **ISR & KRaft Consensus**: Writes commit once replicated across the **In-Sync Replicas (`ISR`)**; modern Kafka 3.3+ introduced—and **Kafka 4.0** (2025) mandated by removing Apache ZooKeeper entirely—**KRaft** (Kafka Raft metadata quorum), unifying cluster metadata inside Kafka brokers themselves.
 
@@ -75,26 +76,32 @@ How do enterprise brokers fit into a physical autonomous system? Attempting to p
 ```{mermaid}
 %%| label: fig-robot-cloud-boundary
 %%| fig-cap: "Architectural boundary separating onboard real-time DDS/SHM control from cellular/cloud work queues and commit logs."
-flowchart LR
-  subgraph Onboard["Onboard Robot (Sub-ms Deterministic Plane)"]
+%%| fig-width: 5.8
+flowchart TD
+  subgraph Onboard["Onboard Robot"]
+    direction LR
     S["IMU / LiDAR / Cameras"] -->|"iceoryx SHM / DDS UDP"| Nav["Control & SLAM (ROS 2 / DDS)"]
     Nav -->|"1 kHz CAN-FD / EtherCAT"| Act["Motor Drives & Actuators"]
   end
-  subgraph Bridge["Edge Telemetry Gateway"]
-    Nav -->|"Throttled MCAP / Metrics"| Gw["Gateway Agent (Buffering + Compression)"]
+  subgraph Bridge["Edge Gateway"]
+    Gw["Gateway Agent<br/>(Buffering + Compression)"]
   end
-  subgraph Cloud["Cloud / Fleet Backend (Durable Plane)"]
-    Gw -->|"TLS / NATS JetStream or Kafka"| Log["Ingest Commit Log (Replayable)"]
-    Gw -->|"AMQP 0-9-1 / RabbitMQ"| Cel["Celery Worker Pool (3D Map Stitch / ML)"]
+  subgraph Cloud["Cloud Backend"]
+    direction LR
+    Log["Ingest Commit Log (Replayable)"]
+    Cel["Celery Worker Pool (3D Map / ML)"]
   end
+  Nav -->|"Throttled MCAP / Metrics"| Gw
+  Gw -->|"TLS / NATS JetStream or Kafka"| Log
+  Gw -->|"AMQP 0-9-1 / RabbitMQ"| Cel
 ```
 
-| Dimension | RabbitMQ (AMQP 0-9-1) | Celery (over RabbitMQ/Redis) | Apache Kafka | NATS / JetStream | DDS / ROS 2 (`rmw`) |
-|---|---|---|---|---|---|
+| Dimension | RabbitMQ (AMQP 0-9-1) | Celery (over RabbitMQ / Redis) | Apache Kafka | NATS / JetStream | DDS / ROS 2 (`rmw`) |
+|---------------|-------------------|-------------------|----------------|--------------|---------------------|
 | Core abstraction | Exchange $\rightarrow$ Queue routing | Distributed async task RPC | Partitioned append-only log | Subject pub/sub + JetStream | Typed Global Data Space |
 | Broker required? | Yes (central / Raft cluster) | Yes (broker + worker pool) | Yes (broker quorum) | Optional leaf/cluster server | No (peer-to-peer RTPS) |
-| Typical p99 latency | 1--10 ms LAN | 5--50+ ms dispatch | 2--20 ms batched | 0.1--1 ms (Core) / 1--5 ms | 0.02--0.5 ms SHM/UDP |
-| Message retention | Deleted on consumer ACK | Deleted on completion + result TTL | Days/months + offset replay | Ephemeral or Stream limits | `HistoryCache` ring (`VOLATILE`/`TRANSIENT_LOCAL`) |
+| Typical p99 latency | 1--10 ms LAN | 5--50+ ms dispatch | 2--20 ms batched | 0.1--1 ms (Core) / 1--5 ms | 0.02--0.5 ms SHM / UDP |
+| Message retention | Deleted on consumer ACK | Deleted on completion + result TTL | Days/months + offset replay | Ephemeral or Stream limits | `HistoryCache` ring (`VOLATILE` / `TRANSIENT_LOCAL`) |
 | Overload policy | Broker flow control / DLX | Queue backlog growth / ETA | Consumer lag (zero writer block) | Slow-consumer disconnect / stream cap | `KEEP_LAST(depth)` / `LIFESPAN` drop stale |
 | Primary robotics role | Fleet dispatch & job routing | Cloud map build, log ETL, ML | Multi-vehicle telemetry ingest | Edge-cloud command & state bridge | Onboard control & sensor fusion |
 

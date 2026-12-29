@@ -57,6 +57,7 @@ format:
     documentclass: scrbook
     classoption:
       - parskip=half
+      - numbers=noenddot
     pdf-engine: lualatex
     toc: true
     toc-depth: 3

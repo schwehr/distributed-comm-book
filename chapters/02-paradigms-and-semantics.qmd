@@ -30,22 +30,23 @@ In **Shared State / Blackboards / Tuple Spaces** [@Gelernter1985Linda], processe
 ```{mermaid}
 %%| label: fig-paradigms-seq
 %%| fig-cap: "Interaction timelines for RPC, Topic Pub/Sub, Competing-Consumer Work Queues, and Shared State."
+%%| fig-width: 6.2
 sequenceDiagram
-  participant C as Client / Producer
-  participant M as Broker / Shared Space
-  participant W1 as Worker / Sub 1
-  participant W2 as Worker / Sub 2
+  participant C as Client
+  participant M as Broker / Space
+  participant W1 as Sub / Worker 1
+  participant W2 as Sub / Worker 2
 
   Note over C,W1: 1. Request-Reply (RPC)
   C->>W1: Call(args)
   W1-->>C: Return(result)
 
-  Note over C,W2: 2. Publish-Subscribe (1-to-many fan-out)
+  Note over C,W2: 2. Publish-Subscribe (1-to-many)
   C->>M: Publish(/imu, msg)
   M-->>W1: Deliver(msg)
   M-->>W2: Deliver(msg)
 
-  Note over C,W2: 3. Work Queue (1-to-1 competing consumer)
+  Note over C,W2: 3. Work Queue (1-to-1 competing)
   C->>M: Enqueue(job_42)
   M->>W1: Dispatch(job_42)
   Note right of W2: W2 does not receive job_42
@@ -102,9 +103,9 @@ To track causality without relying on drifting physical wall clocks, distributed
   Because $V_j[j]$ strictly advances on receipt, vector clocks preserve the exact partial order: $a \to b \iff V(a) < V(b)$ (all entries $\le$ and at least one strictly $<$). The cost is $O(N)$ metadata per message, making pure vector clocks practical for modest participant counts while physical/logical hybrids (Chapter 11) scale to large robotics fleets.
 
 | Step | Event Trace | Lamport Clock | Vector Clock $[P_1, P_2]$ | Causal Interpretation |
-|---|---|---|---|---|
+|----|---------------|--------------|--------------------------|-----------------|
 | $e_1$ | $P_1$ sends $m_1$ to $P_2$ | $C_1 = 1$ | $[1, 0]$ | Origin of message $m_1$ |
-| $e_2$ | $P_2$ performs local compute (before receiving $m_1$) | $C_2 = 1$ | $[0, 1]$ | $e_1 \parallel e_2$: neither vector dominates |
+| $e_2$ | $P_2$ performs local compute (before $m_1$) | $C_2 = 1$ | $[0, 1]$ | $e_1 \parallel e_2$: neither dominates |
 | $e_3$ | $P_2$ receives $m_1$ | $C_2 = \max(1, 1) + 1 = 2$ | $[\max(0,1), \max(1,0)+1] = [1, 2]$ | $e_1 \to e_3$ ($[1,0] < [1,2]$) and $e_2 \to e_3$ |
 | $e_4$ | $P_1$ performs local compute | $C_1 = 2$ | $[2, 0]$ | $e_4 \parallel e_3$, even though $C(e_4) = C(e_3) = 2$ |
 
@@ -136,6 +137,6 @@ Understanding the orthogonality between **History** (`KEEP_LAST(k)` vs. `KEEP_AL
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
 - Wikipedia: [Flow control (data)](https://en.wikipedia.org/wiki/Flow_control_(data)), [Head-of-line blocking](https://en.wikipedia.org/wiki/Head-of-line_blocking), [Circular buffer](https://en.wikipedia.org/wiki/Circular_buffer)
-- YouTube: [Learn Time — Backpressure in Distributed Systems](https://www.youtube.com/watch?v=bRstysTyQ3c)
-- YouTube: [Learn Time — Flow Control in Distributed Streaming Systems Explained](https://www.youtube.com/watch?v=Vwb_rliN_2k)
+- YouTube: [Ashutosh Maheshwari — Backpressure in Distributed Systems](https://www.youtube.com/watch?v=bRstysTyQ3c)
+- YouTube: [CodeLucky — Backpressure Handling: Flow Control in Distributed Streaming Systems Explained](https://www.youtube.com/watch?v=Vwb_rliN_2k)
 :::

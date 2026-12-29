@@ -14,7 +14,7 @@ Beginners often assume that moving bytes between two processes on the *same* com
 
 | Local IPC Primitive | Transport Medium | Boundary Preservation | Kernel Copies (1-to-1) | Typical 1-Way Latency | Primary Robotics / Systems Niche |
 |---|---|---|---|---|---|
-| **Anonymous / Named Pipe (FIFO)** | Kernel ring buffer | Byte stream (no framing) | 2 copies (`user -> kernel -> user`) | $2\text{--}10\,\mu\text{s}$ | Shell pipelines, simple stdout/stdin telemetry |
+| **Anonymous / Named Pipe (FIFO)** | Kernel ring buffer | Byte stream (no framing) | 2 copies (user $\rightarrow$ kernel $\rightarrow$ user) | $2\text{--}10\,\mu\text{s}$ | Shell pipelines, simple stdout/stdin telemetry |
 | **UNIX Domain Socket (`AF_UNIX`)** | Kernel socket buffer | Stream (`SOCK_STREAM`) or message (`SOCK_DGRAM`) | 2 copies | $3\text{--}15\,\mu\text{s}$ | Local daemon control (Docker, systemd, local proxies) |
 | **POSIX Message Queue (`mq_send`)** | Kernel priority queue | Message-framed with priorities | 2 copies | $2\text{--}10\,\mu\text{s}$ | Real-time POSIX control tasks with bounded priorities |
 | **Loopback TCP/UDP (`127.0.0.1`)** | Full IP/L4 kernel stack | Byte stream (TCP) or datagram (UDP) | 2+ copies (L4 checksums elided on Linux `lo`) | $15\text{--}60\,\mu\text{s}$ | Location-transparent middleware testing on localhost |
@@ -27,22 +27,26 @@ The crucial architectural divide visible in @tbl-local-ipc lies between **messag
 ```{mermaid}
 %%| label: fig-ipc-vs-shm
 %%| fig-cap: "Kernel-mediated socket passing (two data copies) versus shared-memory zero-copy IPC."
-flowchart LR
-  subgraph K["Kernel-Buffered IPC (e.g., AF_UNIX / Loopback TCP)"]
-    P1["Publisher User Buffer"] -->|"copy_from_user()"| KB["Kernel Socket Buffer"]
-    KB -->|"copy_to_user()"| S1["Subscriber User Buffer"]
+%%| fig-width: 5.8
+flowchart TD
+  subgraph K["Kernel IPC"]
+    direction LR
+    P1["Publisher Buffer"] -->|"copy_from_user()"| KB["Kernel Socket Buffer"]
+    KB -->|"copy_to_user()"| S1["Subscriber Buffer"]
   end
-  subgraph Z["Shared-Memory Zero-Copy IPC (e.g., mmap + Ring Buffer)"]
-    P2["Publisher Process"] -->|"Direct write"| SHM["Shared Physical RAM Pages"]
-    SHM -->|"Direct read (via pointer/index)"| S2["Subscriber Process"]
-    P2 -.->|"Lightweight notification"| S2
+  subgraph Z["Shared-Memory Zero-Copy"]
+    direction LR
+    P2["Publisher Process"] -->|"Direct write"| SHM["Shared RAM Pages"]
+    SHM -->|"Direct read (pointer)"| S2["Subscriber Process"]
+    P2 -.->|"Lightweight wakeup"| S2
   end
+  K ~~~ Z
 ```
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
 - Wikipedia: [Inter-process communication](https://en.wikipedia.org/wiki/Inter-process_communication), [Shared memory](https://en.wikipedia.org/wiki/Shared_memory), [Network socket](https://en.wikipedia.org/wiki/Network_socket)
 - YouTube: [Prof. Jeff Zarnett (Univ. of Waterloo) — SE 350 Lecture 6: Inter-Process Communication](https://www.youtube.com/watch?v=YNYUteVqfhE)
-- YouTube: [Technology Made Visual — Pipes, Shared Memory, Sockets, Signals (Operating Systems Ep 12)](https://www.youtube.com/watch?v=7uaoGlv4dBE)
+- YouTube: [Core Concept Learning (Technology Made Visual) — Pipes, Shared Memory, Sockets, Signals (Operating Systems Ep 12)](https://www.youtube.com/watch?v=7uaoGlv4dBE)
 :::
 
 ## Network Transport Foundations: From Ethernet to UDP, TCP, Multicast, and QUIC
@@ -76,7 +80,7 @@ At **Layer 4 (Transport)**, applications interact with **network sockets** bound
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
 - Wikipedia: [Transmission Control Protocol](https://en.wikipedia.org/wiki/Transmission_Control_Protocol), [User Datagram Protocol](https://en.wikipedia.org/wiki/User_Datagram_Protocol), [QUIC](https://en.wikipedia.org/wiki/QUIC)
 - YouTube: [Learn Time — TCP vs UDP, Explained Simply (Three-Way Handshake, Ports, QUIC)](https://www.youtube.com/watch?v=g3ikutMB6io)
-- YouTube: [Learn Time — TCP vs UDP: What Every Network Engineer Should Know](https://www.youtube.com/watch?v=lofo9Wai3FU)
+- YouTube: [NetworkShip — TCP vs UDP: What Every Network Engineer Should Know](https://www.youtube.com/watch?v=lofo9Wai3FU)
 :::
 
 ## Why Distributed Systems Fail: Partial Failure, FLP, CAP, and PACELC
@@ -124,10 +128,10 @@ Nearly **40% of end-to-end cycles** experience the tail latency! For this reason
 
 Fourth, the **bandwidth-delay product (BDP)** governs how much unacknowledged data must remain in flight to saturate a link of capacity $C$ (bits/s) and round-trip time $\text{RTT}$ (seconds):
 $$\text{BDP} = C \times \text{RTT}$$
-On a $1\,\text{Gbps}$ local robot Ethernet ($\text{RTT} = 0.2\,\text{ms}$), $\text{BDP} = 25\,\text{KB}$; default socket buffers suffice. On a $100\,\text{Mbps}$ satellite link ($\text{RTT} = 600\,\text{ms}$), $\text{BDP} = 7.5\,\text{MB}$: a protocol limited to an unscaled 64 KiB TCP window (before RFC 7323 window scaling) stalls at less than 1% link utilization, illustrating why satellite and deep-space protocols require window scaling or Disruption-Tolerant Networking custody transfers (Chapter 10).
+On a $1\,\text{Gbps}$ local robot Ethernet ($\text{RTT} = 0.2\,\text{ms}$), $\text{BDP} = 25\,\text{KB}$; default socket buffers suffice. On a $100\,\text{Mbps}$ satellite link ($\text{RTT} = 600\,\text{ms}$), $\text{BDP} = 7.5\,\text{MB}$: a protocol limited to an unscaled 64 KiB TCP window (without RFC 1323/7323 window scaling) stalls at less than 1% link utilization, illustrating why satellite and deep-space protocols require window scaling or Delay-Tolerant Networking store-carry-forward transfers (`BPv6` custody transfer or `BPv7` with `LTP`/`BIBE` extensions, Chapter 10).
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
 - Wikipedia: [Queueing theory](https://en.wikipedia.org/wiki/Queueing_theory), [Little's law](https://en.wikipedia.org/wiki/Little%27s_law), [Bandwidth-delay product](https://en.wikipedia.org/wiki/Bandwidth-delay_product)
 - YouTube: [HiPEAC 2017 — Kathryn McKinley: Tail Latency: Beyond Queuing Theory](https://www.youtube.com/watch?v=F-tY3-9LUTM)
-- YouTube: [Learn Time — Queueing Theory: Little's Law & Why Not to Run at 95% CPU](https://www.youtube.com/watch?v=16E0UiVBfx4)
+- YouTube: [Tapan kumar Barik — Queueing Theory: Little's Law & Why Not to Run at 95% CPU](https://www.youtube.com/watch?v=16E0UiVBfx4)
 :::

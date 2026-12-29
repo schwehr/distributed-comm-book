@@ -4,31 +4,44 @@ This monograph was constructed using an auditable, stage-gated **Specification-D
 
 ## Append-Only `LEDGER.md` Governance Protocol
 
-Every substantive prompt, taxonomic decision, architectural milestone, multi-model adversarial review finding report, revision pass, and Quarto build verification is recorded chronologically as an immutable single-line JSON object (`L0001` onward) inside `LEDGER.md` at the repository root. Automated validation rejects missing schema fields, non-monotonic IDs, duplicate BibTeX keys, placeholder model names, unquoted special-character Mermaid labels, raw Unicode emojis, tables exceeding 7 columns, missing per-section exploration callouts, or unresolved `[@key]` citations.
+Every substantive prompt, taxonomic decision, architectural milestone, multi-model adversarial review finding report, revision pass, and Quarto build verification is recorded chronologically as an immutable single-line JSON object (`L0001` onward) inside `LEDGER.md` at the repository root. Automated validation rejects missing schema fields, invalid stage/actor/timestamp values, non-consecutive IDs, duplicate BibTeX keys, placeholder or ambiguous model names on new entries (`L0039` onward, while documenting `L0002` and early legacy aliases `L0003`--`L0037`), unquoted special-character Mermaid labels or `sequenceDiagram` hazards, raw Unicode emojis, double-hyphen ranges inside backticks, tables exceeding 7 columns, unresolved cross-references (`@fig-`/`@tbl-`/`@sec-`), missing per-section exploration callouts, duplicate YouTube watch IDs across the book, or unresolved `[@key]` citations.
 
 ## Multi-Model Adversarial Review Gates
 
-Rather than trusting single-pass generation, each construction stage undergoes independent read-only adversarial audit before any git commit is permitted:
+Rather than trusting single-pass generation, each construction stage undergoes independent read-only adversarial audit before any git commit is permitted. Stages 1--7 were audited in parallel by `Gemini 4 Neon (High)` and `Gemini Helium (High)` (two distinct Gemini-family model configurations; transparently noting shared vendor family across Stages 1--7), while Stage 8 performed a whole-book three-model audit adding `Gemini 4 Hydrogen (High)`:
 
 | Stage | Scope Covered | Review Gate Design | Key Quality Checks Enforced |
 |---|---|---|---|
 | **Stage 0** | `LEDGER.md`, `AGENTS.md` | Governance setup | Append-only JSONL schema & citation rules |
 | **Stage 1** | Preface (`index.qmd`), Quarto YAML, CI/CD | Dual-model parallel | GitHub Pages HTML+PDF CI workflow & 15-topic scope |
 | **Stage 2** | Part I (Chapters 1--2) | Dual-model parallel | Local IPC, L4 transports, FLP/CAP/PACELC, Vector Clocks |
-| **Stage 3** | Part II (Chapters 3--4) | Dual-model parallel | Early RPC/MOM history & CMU TCA/TCX/IPC/RTC/TCM/TDL |
+| **Stage 3** | Part II (Chapters 3--4) | Dual-model parallel | Early RPC/MOM history & CMU TCA / TCX / IPC / RTC / TCM / TDL |
 | **Stage 4** | Part III (Chapters 5--7) | Dual-model parallel | CORBA/NDDS, all 22 DDS QoS + RTPS ports, ROS 1/2 |
 | **Stage 5** | Part IV (Chapters 8--9) | Dual-model parallel | RabbitMQ/Celery/Kafka/NATS, LCM/Ach/MAVLink/EtherCAT/TSN |
 | **Stage 6** | Part V (Chapters 10--11) | Dual-model parallel | MQTT/CoAP/LoRaWAN/JANUS/DCCL/BPv7 & 15 expert topics |
 | **Stage 7** | Part VI (Chapters 12--14), Figures, Appendices | Dual-model parallel | 3 matplotlib figures, 60 properties (`P01`--`P60`), 12 Top-3 archetypes |
-| **Stage 8** | Whole-Book Holistic Audit | **Three distinct models** | Full technical accuracy, URL/DOI uniqueness, clean PDF/HTML |
+| **Stage 8** | Whole-Book Holistic Audit | **Three distinct models** (Complete) | Technical/BibTeX (`Neon`), Requirements/CI (`Helium`), Build/PDF (`Hydrogen`) |
 
 : Stage-gated construction and multi-model adversarial review progression across Stages 0--8. {#tbl-stage-gates}
+
+## Final Monograph Statistics
+
+| Metric | Verified Value | Verification Source |
+|---|---|---|
+| Structural scope | Preface (`index.qmd`), 14 chapters (Parts I--VI), 2 appendices | `_quarto.yml` |
+| Numbered `##` sections | 59 sections across Preface and Chapters 1--14 | `scripts/verify_book.py` |
+| Wikipedia links | 173 total links across 151 canonical articles (`0` missing/redirected) | MediaWiki API check |
+| YouTube links | 97 globally unique video links across all 59 exploration callouts | YouTube oEmbed check + `verify_book.py` |
+| Primary bibliography | 127 BibTeX references (`0` duplicates, `0` unresolved citations) | `references.bib` + `verify_book.py` |
+| Quantitative figures & properties | 3 matplotlib PNGs (300 DPI), 60 properties (`P01`--`P60`), 12 Top-3 archetypes | Chapters 12--13 & `figures/` |
+
+: Quantitative completeness metrics of the completed monograph. {#tbl-monograph-stats}
 
 ## Automated Build and Verification Pipeline
 
 Every stage and GitHub Pages release executes a deterministic dual-format publishing pipeline:
 
-1. **Static & Structural Linting (`python3 scripts/verify_book.py`)**: Validates strict JSONL `LEDGER.md` monotonicity, BibTeX key uniqueness and reference resolution, Mermaid quoting, compact table limits, Chapter 12 (`>= 50` properties), Chapter 13 (`>= 10` archetypes with `#1`/`#2`/`#3`), and per-section exploration links.
+1. **Static & Structural Linting (`python3 scripts/verify_book.py`)**: Validates strict JSONL `LEDGER.md` monotonicity, BibTeX key uniqueness and reference resolution, cross-reference anchors, Mermaid quoting and `sequenceDiagram` safety, compact table limits, Chapter 12 (`P01`--`P60` table rows), Chapter 13 (`12` archetypes with `#1`/`#2`/`#3`), and per-section unique exploration links.
 2. **Quantitative Figure Generation (`python3 scripts/generate_figures.py`)**: Reproduces the deterministic 300 DPI `matplotlib` latency/throughput map, SEDP discovery scaling curves, and rubric heatmap stored in `figures/`.
-3. **HTML + LuaLaTeX PDF Rendering (`quarto render`)**: Compiles synchronized web HTML (`cosmo` theme + custom CSS) and book-grade LuaLaTeX PDF (`scrbook` with `xurl`, `booktabs`, `longtable`, and 300 DPI PNG figures/Mermaid renders).
+3. **HTML + LuaLaTeX PDF Rendering (`quarto render`)**: Compiles synchronized web HTML (`cosmo` theme + custom CSS) and book-grade LuaLaTeX PDF (`scrbook` with `xurl`, `booktabs`, `longtable`, `adjustbox` width/height constraints, `chrome-headless-shell` Mermaid PNG renders, and 300 DPI matplotlib figures).
 4. **Continuous GitHub Pages Deployment (`.github/workflows/publish.yml`)**: Automatically renders both HTML and downloadable PDF formats on pushes to `main` and publishes the `_book/` artifact cleanly to GitHub Pages.

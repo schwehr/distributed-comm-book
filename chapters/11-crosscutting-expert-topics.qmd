@@ -12,8 +12,8 @@ Before a single bit leaves a process, in-memory objects must either be marshalle
 - **FlatBuffers & Cap'n Proto** [@FlatBuffersDocs; @CapnProtoDocs]: Align vtables and fixed-width structs in little-endian memory layout so receivers traverse incoming buffers directly via pointer arithmetic (**zero-parse deserialization**) without heap allocations—provided inputs undergo untrusted bounds/traversal validation before dereferencing.
 
 | Format | Schema Evolution | Zero-Parse Read? | Wire Overhead | Representative Users |
-|---|---|---|---|---|
-| **OMG XCDR2** | Strong (`@appendable`/`@mutable`) | No (aligns POD well) | Low (4-byte align cap) | OMG DDS, ROS 2 `rmw` |
+|----------------|------------------------|------------|---------------|----------------------|
+| **OMG XCDR2** | Strong (`@appendable` / `@mutable`) | No (aligns POD well) | Low (4-byte align cap) | OMG DDS, ROS 2 `rmw` |
 | **Protobuf** | Strong (numbered tags) | No (varint parsing) | Low--Moderate | gRPC, Apollo Cyber RT, MQTT telemetry |
 | **FlatBuffers / Cap'n Proto** | Append-only tables/structs | **Yes** | Moderate (padding) | eCAL, AR/VR, low-latency game/AV stacks |
 | **Apache Avro** | Schema registry resolution | No | **Very low** (tagless) | Apache Kafka event lakes |
@@ -33,7 +33,7 @@ Sensor fusion across spinning LiDARs, rolling-shutter cameras, IMUs, and wheel o
 
 1. **Monotonic vs. Wall Clocks**: Control loops and watchdog timeouts MUST always read **`CLOCK_MONOTONIC`** (or `CLOCK_MONOTONIC_RAW`) rather than wall-clock `CLOCK_REALTIME`, because Network Time Protocol (`NTP`) steps or leap-second corrections can jump `CLOCK_REALTIME` backward and instantly break `DEADLINE` timers or PID derivatives ($\Delta t \le 0$).
 2. **NTP vs. IEEE 1588 PTP & IEEE 802.1AS (`gPTP`)**: Standard software **NTP** syncs over WAN/Wi-Fi to roughly $1\text{--}20\text{ ms}$ accuracy—too coarse for multi-sensor extrinsic calibration or $1\text{ kHz}$ motion sync. **IEEE 1588 PTP** (running over L3 UDP/IPv4 ports 319/320, UDP/IPv6, or raw L2 Ethernet across multi-domain switches 0--127) and its TSN profile **IEEE 802.1AS gPTP** [@Steiner2014TSN] (**strictly raw Layer-2 EtherType `0x88F7`**, non-routable across L3, enforcing `Pdelay` peer-delay measurements and Cumulative Rate Ratio on Time-Aware Systems, with multi-domain support added in `802.1AS-2020`) replace software timestamps with **hardware MAC/PHY NIC timestamps** (`SO_TIMESTAMPING`) plus Transparent/Boundary Clock residence-time compensation, locking multi-node robotics compute clusters to **sub-microsecond** ($\sim 50\text{--}500\text{ ns}$) precision.
-3. **Hybrid Logical Clocks (`HLC`)** [@Kulkarni2014HLC]: Across WAN links or temporarily GPS-denied multi-robot fleets where physical PTP locks cannot reach, **HLC** marries physical time ($pt$) with an incremental logical counter ($c$) guaranteeing the one-sided monotonicity invariant $0 \le l - pt \le \epsilon$. Events preserve strict **happens-before** causality ($e_1 \rightarrow e_2 \implies \text{hlc}(e_1) < \text{hlc}(e_2)$, extending Chapter 2's Lamport clocks) inside compact 64-bit timestamps with zero inter-node vector-length growth and zero blocking anomalies even during backward NTP clock slews.
+3. **Hybrid Logical Clocks (`HLC`)** [@Kulkarni2014HLC]: Across WAN links or temporarily GPS-denied multi-robot fleets where physical PTP locks cannot reach, **HLC** represents each timestamp as a pair $(l, c)$---where $pt$ is the node's local physical wall clock reading, $l = \max(l_{\text{prev}}, pt_{\text{local}}, l_{\text{msg}})$ tracks the highest physical clock observed causally so far, and $c$ is a logical tie-breaker counter at equal $l$---guaranteeing the one-sided monotonicity invariant $0 \le l - pt \le \epsilon$, where $\epsilon$ is the bounded physical clock skew across nodes. Events preserve strict **happens-before** causality ($e_1 \rightarrow e_2 \implies \text{hlc}(e_1) < \text{hlc}(e_2)$, extending Chapter 2's Lamport clocks) inside compact 64-bit timestamps with zero inter-node vector-length growth and zero blocking anomalies even during backward NTP clock slews.
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
 - Wikipedia: [Precision Time Protocol](https://en.wikipedia.org/wiki/Precision_Time_Protocol), [Network Time Protocol](https://en.wikipedia.org/wiki/Network_Time_Protocol), [Clock drift](https://en.wikipedia.org/wiki/Clock_drift)
@@ -94,9 +94,11 @@ In field robotics, you cannot debug a rare sensor drop that happened in a remote
 ```{mermaid}
 %%| label: fig-bridge-impedance
 %%| fig-cap: "Boundary bridge architecture resolving QoS, discovery, clock, and schema impedance between onboard DDS/ROS 2 and cloud MQTT/Kafka."
-flowchart LR
-  DDS["Onboard DDS / ROS 2 (Keyed Topics, XCDR2, SHM/UDP)"] -->|"BEST_EFFORT / Decoupled Ring"| Br["Boundary Bridge (Quota + Schema Map + Echo Filter)"]
-  Br -->|"MQTT 5.0 / Kafka TLS (TCP + Batching)"| Cloud["Fleet Broker / Log Ingest (Protobuf / Avro)"]
+%%| fig-width: 3.4
+%%| fig-height: 4.8
+flowchart TD
+  DDS["Onboard DDS / ROS 2<br/>(XCDR2, SHM/UDP)"] -->|"BEST_EFFORT Ring"| Br["Boundary Bridge<br/>(Quota + Map + Echo)"]
+  Br -->|"MQTT 5.0 / Kafka TLS"| Cloud["Fleet Broker / Log<br/>(Protobuf / Avro)"]
 ```
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}

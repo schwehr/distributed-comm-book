@@ -7,16 +7,17 @@ An academic monograph and engineering reference on distributed networking, publi
 - `_quarto.yml` — Quarto book configuration supporting both HTML and LuaLaTeX PDF builds (`output-file: Distributed-Communications-Protocols`, `downloads: [pdf]`).
 - `.github/workflows/publish.yml` — GitHub Actions workflow (`build` and `deploy` jobs) that verifies the book, renders HTML and PDF outputs, uploads the PDF artifact, and deploys `_book/` to GitHub Pages.
 - `index.qmd` & `references.qmd` — Book preface, pedagogical roadmap, 15-topic scope analysis, and bibliography section.
-- `chapters/` — Book chapters and appendices (added incrementally across construction stages).
-- `references.bib` — Verified primary BibTeX citations.
+- `chapters/` — Complete 14-chapter monograph plus Glossary (`appendix-glossary.qmd`) and Methodology (`appendix-ledger-methodology.qmd`) appendices.
+- `figures/` & `scripts/generate_figures.py` — Publication-grade 300 DPI matplotlib quantitative plots (latency/throughput map, SEDP discovery scaling, protocol capability heatmap).
+- `references.bib` — Verified primary BibTeX citations (`127` entries).
 - `preamble.tex` & `styles.css` — LuaLaTeX PDF and HTML styling configurations.
 - `LEDGER.md` — Append-only JSONL ledger logging all prompts, architectural decisions, adversarial reviews, revisions, and verifications.
 - `AGENTS.md` — Governance rules enforcing `LEDGER.md` usage, citation/URL verification, and multi-model adversarial reviews.
-- `scripts/verify_book.py` — Automated validator checking JSONL ledger schema/monotonicity, BibTeX keys, Mermaid quoting, table widths, per-section Wikipedia/YouTube links, and (once added) the evaluation properties and Top-3 archetype matrices.
+- `scripts/verify_book.py` — Automated validator checking JSONL ledger schema/monotonicity, BibTeX keys, Mermaid quoting/syntax, table formatting, cross-references, per-section unique Wikipedia/YouTube links, evaluation properties (`P01`--`P60`), and the Top-3 archetype matrices.
 
 ## Local Build Prerequisites & Commands
 
-Requires **Quarto** (`>= 1.6`), **TeX Live / TinyTeX** with `lualatex` (`koma-script`, `xurl`, `microtype`, `booktabs`, `longtable`), **Google Chrome / `chrome-headless-shell`** (for Mermaid-to-PNG PDF rendering), and **Python 3.11+** (`matplotlib`, `numpy` for Stage 7 figure generation).
+Requires **Quarto** (`>= 1.6`), **TeX Live / TinyTeX** with `lualatex` (`koma-script`, `xurl`, `microtype`, `booktabs`, `longtable`, `float`, `amsmath`, `amsfonts`, `adjustbox`, `collectbox`, `needspace`, `selnolig`, `bookmark`, `upquote`, `caption`), **Google Chrome / `chrome-headless-shell`** (for Mermaid-to-PNG PDF rendering), and **Python 3.11+** (`matplotlib`, `numpy` only needed when regenerating `figures/*.png`).
 
 ```bash
 python3 scripts/verify_book.py

@@ -6,7 +6,7 @@ Armed with the sixty evaluation properties (`P01`--`P60`) defined in Chapter 12,
 
 ### Archetype 1: Hard Real-Time Embedded and Industrial Control Loops {#sec-arch-1}
 
-Tightly coupled motor drives, bipedal/quadruped actuators, CNC machines, and cobot joints updating at `1--10 kHz` demand microsecond timing jitter (`P03`--`P04`), cyclic deterministic framing (`P06`), static memory (`P10`), and safety-grade fault verification (`P46`--`P47`).
+Tightly coupled motor drives, bipedal/quadruped actuators, CNC machines, and cobot joints updating at $1\text{--}10\,\text{kHz}$ demand microsecond timing jitter (`P03`--`P04`), cyclic deterministic framing (`P06`), static memory (`P10`), and safety-grade fault verification (`P46`--`P47`).
 
 - **`#1` EtherCAT (`IEC 61158` / `0x88A4`)**: Hardware-accelerated on-the-fly SubDevice ring processing with $<1\,\mu\text{s}$ Distributed Clocks (`P03`--`P04`), `16-bit WKC` frame integrity (plus optional Safety-over-EtherCAT `FSoE`, `P46`), and unmatched commercial servo ecosystem (`P59`--`P60`).
 - **`#2` CAN-FD / CANopen (`ISO 11898-1` / `CiA 301/402`)**: Lowest wiring cost and rugged differential noise immunity (`P05` bitwise CSMA/CR arbitration, `P11` tiny MCU footprint, `P31`/`P57`/`P59` PDO/SDO maturity) inside compact mobile robot bases and battery packs.
@@ -48,7 +48,7 @@ Level-2+ through Level-4 road vehicles integrate zonal sensors, multi-SoC comput
 Subsea autonomous vehicles face ~1,500 m/s acoustic propagation speeds, 50--5,000 bps bandwidth, multi-second RTTs (`P01`, `P27`, `P34`), and surface shipboard bus integration.
 
 - **`#1` MOOS-IvP + MIT/WHOI DCCL**: Proven oceanographic autonomy stack pairing vehicle-local `MOOSDB` state introspection with unaligned bit-packed `DCCL` acoustic slots (`P34` squeezing telemetry into 32 B Micro-Modem packets) [@Benjamin2010MOOSIvP; @Schneider2015DCCL].
-- **`#2` NATO JANUS (`STANAG 4748`)**: Mandatory open multi-vendor underwater first-contact and cross-national acoustic interoperability standard (`P57`, `P59`) on `9.44--13.6 kHz` channels [@Potter2014JANUS].
+- **`#2` NATO JANUS (`STANAG 4748`)**: Mandatory open multi-vendor underwater first-contact and cross-national acoustic interoperability standard (`P57`, `P59`) on $9.44\text{--}13.6\,\text{kHz}$ channels [@Potter2014JANUS].
 - **`#3` NMEA 2000 (Shipboard) / Topside DDS Bridge**: Rugged 250 kbps CAN shipboard standard (`P56`, `P59`) connecting marine GPS, AIS, and sonar sensors before handoff to topside DDS/ROS 2 mission consoles.
 
 ### Archetype 6: Deep-Space, Orbital, and Disrupted Telemetry Networks {#sec-arch-6}
@@ -115,15 +115,15 @@ University labs, DARPA field challenges, and multi-organization testbeds blend b
 - **`#3` Legacy CMU IPC / MOOS-IvP / Player-Compatible Adapters**: Retained selectively when integrating proven heritage vehicle autopilots or long-running marine stacks without rewriting flight-qualified behavioral helms (`P56`, `P58`, `P60`).
 
 | # | System Archetype | `#1` Primary Protocol | `#2` Runner-Up | `#3` Alternative | Dominant Properties (`P01`--`P60`) |
-|---|---|---|---|---|---|
+|---|--------------------|-----------------------|-----------------|----------------|--------------------------|
 | 1 | Hard RT Embedded & Motion | **EtherCAT** | CAN-FD / CANopen | IEEE TSN + DDS | `P03`, `P04`, `P10`, `P46`, `P47` |
 | 2 | Single-Robot Onboard | **ROS 2 (DDS + iceoryx)** | Eclipse Zenoh | LCM / Ach | `P12`, `P14`, `P37`, `P40`, `P50` |
 | 3 | Multi-Robot Field Swarms | **Eclipse Zenoh** | DDS + Disc. Server | MAVLink v2 / JAUS | `P09`, `P20`, `P26`, `P28`, `P29` |
 | 4 | Autonomous Vehicles & ADAS | **Safety DDS + TSN** | AUTOSAR SOME/IP | iceoryx2 / eCAL | `P10`, `P12`, `P46`, `P47`, `P53` |
 | 5 | Subsea AUVs & Acoustics | **MOOS-IvP + DCCL** | NATO JANUS | NMEA 2000 / DDS | `P09`, `P27`, `P34`, `P57`, `P59` |
-| 6 | Deep-Space & Disrupted | **DTN BPv7 + LTP + CGR** | SpaceWire / Fibre | Ground DDS / Kafka | `P03`, `P27`, `P36`, `P38`, `P47` |
-| 7 | Constrained IoT Meshes | **Thread + CoAP/LwM2M** | MQTT 5.0 / MQTT-SN | LoRaWAN (A/B/C) | `P09`, `P11`, `P30`, `P43`, `P59` |
-| 8 | Industrial SCADA / IIoT | **OPC UA (PubSub/TSN)** | EtherCAT / TSCH | MQTT 5.0 / NATS | `P26`, `P31`, `P43`, `P57`, `P59` |
+| 6 | Deep-Space & Disrupted | **DTN BPv7 + LTP + CGR** | SpaceWire / SpaceFibre | Ground DDS / Kafka | `P03`, `P27`, `P36`, `P38`, `P47` |
+| 7 | Constrained IoT Meshes | **Thread + CoAP / LwM2M** | MQTT 5.0 / MQTT-SN | LoRaWAN (A/B/C) | `P09`, `P11`, `P30`, `P43`, `P59` |
+| 8 | Industrial SCADA / IIoT | **OPC UA (PubSub / TSN)** | EtherCAT / TSCH | MQTT 5.0 / NATS | `P26`, `P31`, `P43`, `P57`, `P59` |
 | 9 | Cloud Streaming & RPC | **Apache Kafka (KRaft)** | gRPC / Arrow Flight | NATS JetStream | `P08`, `P15`, `P16`, `P24`, `P51` |
 | 10 | Enterprise Work Queues | **RabbitMQ + Celery** | Temporal | Kafka / Redis Queues | `P13`, `P24`, `P38`, `P42`, `P60` |
 | 11 | Ultra-Low-Latency Finance | **Aeron + SBE** | UDP + DPDK / RDMA | ZeroMQ / Tuned DDS | `P01`, `P02`, `P06`, `P07`, `P50` |

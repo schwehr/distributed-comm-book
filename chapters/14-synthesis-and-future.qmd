@@ -9,22 +9,23 @@ For practicing engineers designing a system from scratch, @fig-decision-tree dis
 ```{mermaid}
 %%| label: fig-decision-tree
 %%| fig-cap: "First-principles protocol decision tree navigating real-time hardware buses, onboard SHM, edge pub/sub, and cloud work queues."
+%%| fig-width: 6.2
 flowchart TD
-  Start["New Distributed Flow"] --> Q1{"Hard Servo Loop < 1 ms or Silicon Sync?"}
-  Q1 -->|"Yes"| B1["Tier 0: EtherCAT / CAN-FD / TSN + ARINC/SpaceWire"]
-  Q1 -->|"No"| Q2{"Same-Host High-Rate Video or LiDAR?"}
-  Q2 -->|"Yes"| B2["Tier 1: iceoryx2 / Ach SHM / Intra-Process"]
-  Q2 -->|"No"| Q3{"Network Topology, Link Regime & Durability?"}
-  Q3 -->|"Extreme Disrupted"| B3["Tier 2A: DTN BPv7 + LTP / JANUS + DCCL"]
-  Q3 -->|"Battery IoT / Cellular"| B4["Tier 2B: Thread + CoAP / MQTT 5.0 / LoRaWAN"]
-  Q3 -->|"Multi-Robot Field Edge"| B5["Tier 2C: Eclipse Zenoh / DDS + Discovery Server"]
-  Q3 -->|"Wired LAN P2P"| B6["Tier 1/2: ROS 2 (DDS RMW) / LCM / Aeron"]
-  Q3 -->|"Cloud Durable Work / Log"| B7["Tier 3: Kafka / RabbitMQ + Celery / Temporal / gRPC"]
+  Start["New Distributed Flow"] --> Q1{"Hard Servo Loop < 1 ms<br/>or Silicon Sync?"}
+  Q1 -->|"Yes"| B1["Tier 0: EtherCAT / CAN-FD<br/>/ TSN + ARINC / SpaceWire"]
+  Q1 -->|"No"| Q2{"Same-Host High-Rate<br/>Video or LiDAR?"}
+  Q2 -->|"Yes"| B2["Tier 1: iceoryx2 / Ach SHM<br/>/ Intra-Process"]
+  Q2 -->|"No"| Q3{"Topology, Link Regime,<br/>and Durability?"}
+  Q3 -->|"Disrupted"| B3["Tier 2A: DTN BPv7 + LTP<br/>or JANUS + DCCL"]
+  Q3 -->|"Battery IoT"| B4["Tier 2B: Thread + CoAP<br/>/ MQTT 5.0 / LoRaWAN"]
+  Q3 -->|"Field Edge"| B5["Tier 2C: Eclipse Zenoh<br/>or DDS + Disc. Server"]
+  Q3 -->|"Wired LAN"| B6["Tier 1/2: ROS 2 (DDS)<br/>/ LCM / Aeron"]
+  Q3 -->|"Cloud Work"| B7["Tier 3: Kafka / RabbitMQ<br/>+ Celery / Temporal / gRPC"]
 ```
 
 On an autonomous ocean survey vessel, field rover, or factory mobile robot, all four tiers of @fig-decision-tree coexist harmoniously through explicit boundary isolation (extending Chapter 8 and Chapter 11):
 
-1. **Tier 0 (Actuator & Safety Bus)**: `CAN-FD` / `EtherCAT` executes deterministic `1--10 kHz` joint torque and e-stop loops with hardware CRCs and watchdog freshness timers.
+1. **Tier 0 (Actuator & Safety Bus)**: `CAN-FD` / `EtherCAT` executes deterministic $1\text{--}10\,\text{kHz}$ joint torque and e-stop loops with hardware CRCs and watchdog freshness timers.
 2. **Tier 1 (Onboard Compute Trunk)**: Co-located perception, localization, and planning run `ROS 2` over `iceoryx2`/`DDS`/`Zenoh` with `KEEP_LAST(1)`, `DEADLINE` callbacks, hardware `gPTP` (`802.1AS`) timestamps, and `SROS2` enclave PKI recorded natively to `MCAP`.
 3. **Tier 2 (Field Edge & Constrained Telemetry)**: Outbound `Zenoh` routers (`zenohd`), `MQTT 5.0` bridges, or `MIT/WHOI DCCL` + `DTN BPv7` (`RFC 9171`) store-carry-forward gateways using `LTP` or `BIBE`/`CCS` extensions buffer intermittent cellular/Starlink/acoustic links without backpressuring Tier 1 control loops [@Corsaro2023Zenoh; @Schneider2015DCCL; @Burleigh2022BPv7].
 4. **Tier 3 (Cloud Fleet Backend)**: `Apache Kafka` retains replayable vehicle telemetry while `RabbitMQ` + `Celery` (configured with `task_acks_late=True`, `task_reject_on_worker_lost=True`, and idempotent handlers) executes asynchronous 3D map builds and fleet ML workflows [@Kreps2011Kafka].

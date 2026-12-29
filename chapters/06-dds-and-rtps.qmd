@@ -35,18 +35,19 @@ Instead of requiring a receiver to emit synchronous packet-by-packet ACKs (which
 ```{mermaid}
 %%| label: fig-rtps-reliability
 %%| fig-cap: "DDSI-RTPS reliable NACK-based repair sequence over UDP between a DataWriter and DataReader."
+%%| fig-width: 6.0
 sequenceDiagram
-  participant DW as RTPS DataWriter (HistoryCache)
+  participant DW as RTPS DataWriter
   participant DR as RTPS DataReader
 
   DW->>DR: DATA (SN=1)
-  DW--xDR: DATA (SN=2) [dropped on Wi-Fi]
+  DW--xDR: DATA (SN=2 lost on Wi-Fi)
   DW->>DR: DATA (SN=3)
   DW->>DR: HEARTBEAT (firstSN=1, lastSN=3)
-  Note right of DR: Reader detects gap at SN=2; SN=3 buffered
-  DR->>DW: ACKNACK (ack<=1, missing=[2])
-  DW->>DR: DATA (SN=2) [retransmitted]
-  Note right of DR: Reader delivers SN=2, SN=3 in order
+  Note right of DR: Reader detects gap SN=2, buffers SN=3
+  DR->>DW: ACKNACK (cumAck=1, missing SN=2)
+  DW->>DR: DATA (SN=2 retransmitted)
+  Note right of DR: Reader delivers SN=2 and SN=3
 ```
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
@@ -83,7 +84,7 @@ Production deployments mitigate these limits via **Static Discovery** (preloadin
 OMG DDS 1.4 defines **22 standardized QoS policies** [@OMGDDS14], governed by the **Request vs. Offered (RxO)** matching model: a `DataWriter` *offers* a guarantee and a `DataReader` *requests* a minimum guarantee; two endpoints match *only if* the offered QoS is at least as strong as the requested QoS (for example, a `RELIABLE` writer satisfies a `BEST_EFFORT` reader, whereas a `BEST_EFFORT` writer **never** matches a `RELIABLE` reader). @tbl-dds-qos-core and @tbl-dds-qos-mgmt catalog all 22 policies cleanly.
 
 | # | QoS Policy | RxO? | Key Options & Operational Semantics |
-|---|---|---|---|
+|---|-----------------------------|------|---------------------------------------------------|
 | 1 | `RELIABILITY` | Yes | `BEST_EFFORT` (UDP) vs. `RELIABLE` (RTPS repair; writer `max_blocking_time` non-RxO) |
 | 2 | `DURABILITY` | Yes | `VOLATILE` (live), `TRANSIENT_LOCAL` (paired with `RELIABLE`), `TRANSIENT`, `PERSISTENT` |
 | 3 | `DURABILITY_SERVICE` | No | Controls how persistent/transient services retain and clean up historical samples |
@@ -99,7 +100,7 @@ OMG DDS 1.4 defines **22 standardized QoS policies** [@OMGDDS14], governed by th
 : OMG DDS 1.4 QoS Policies (Part 1: Delivery, Persistence, Timing, and Ownership) [@OMGDDS14]. {#tbl-dds-qos-core}
 
 | # | QoS Policy | RxO? | Key Options & Operational Semantics |
-|---|---|---|---|
+|---|-----------------------------|------|---------------------------------------------------|
 | 12 | `PRESENTATION` | Yes | `Publisher`/`Subscriber` `INSTANCE`, `TOPIC`, or `GROUP` `coherent`/`ordered_access` |
 | 13 | `DESTINATION_ORDER` | Yes | `BY_RECEPTION_TIMESTAMP` vs. `BY_SOURCE_TIMESTAMP` (RTPS `INFO_TS` ordering) |
 | 14 | `TIME_BASED_FILTER` | No | Reader decimation (`minimum_separation <= DEADLINE.period`, e.g., 100 Hz to 10 Hz) |

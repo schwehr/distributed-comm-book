@@ -19,7 +19,7 @@ Unlike pure message-passing libraries, TCA deliberately fused **distributed comm
 TCA proved its mettle aboard **Ambler**, CMU's massive 2,500 kg six-legged planetary rover prototype, coordinating leg gait planning, laser terrain perception, and walking control across multiple networked workstations and real-time VxWorks processors [@Simmons1994TCA]. However, coupling general-purpose messaging with task-tree scheduling inside a single `central` process created an architectural bottleneck: robots that did *not* want TCA's task-tree semantics still paid for its centralized routing and scheduling overhead.
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
-- Wikipedia: [Robotics Institute](https://en.wikipedia.org/wiki/Robotics_Institute), [Red Whittaker](https://en.wikipedia.org/wiki/Red_Whittaker), [Mobile robot](https://en.wikipedia.org/wiki/Mobile_robot)
+- Wikipedia: [Robotics Institute at Carnegie Mellon University](https://en.wikipedia.org/wiki/Robotics_Institute_at_Carnegie_Mellon_University), [Red Whittaker](https://en.wikipedia.org/wiki/Red_Whittaker), [Mobile robot](https://en.wikipedia.org/wiki/Mobile_robot)
 - YouTube: [CMU Robotics Institute — IMP (Intelligent Mobile Platform): 1985 Robotics History](https://www.youtube.com/watch?v=hDeJdnNohOY)
 - YouTube: [Rose-Hulman Institute of Technology — ECE425 Lecture 5-1: Hybrid Deliberative/Reactive Paradigm](https://www.youtube.com/watch?v=dnidauuaWYU)
 :::
@@ -38,7 +38,7 @@ TCX powered iconic CMU field robots including the tethered volcanic explorer **D
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
 - Wikipedia: [Navlab](https://en.wikipedia.org/wiki/Navlab), [Transmission Control Protocol](https://en.wikipedia.org/wiki/Transmission_Control_Protocol), [Inter-process communication](https://en.wikipedia.org/wiki/Inter-process_communication)
-- YouTube: [Push-Button Tomorrow — Eight Robot Legs Inside an Alaskan Volcano (Dante II)](https://www.youtube.com/watch?v=Spe9jivtwZA)
+- YouTube: [NASA STI Program (Push-Button Tomorrow) — Dante's Volcano: Eight Robot Legs Inside an Alaskan Volcano (Dante II)](https://www.youtube.com/watch?v=Spe9jivtwZA)
 - YouTube: [CMU Robotics Institute — NavLab 1984–1994 Archival Footage](https://www.youtube.com/watch?v=5-acCtyKf7E)
 :::
 

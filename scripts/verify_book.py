@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +27,7 @@ REQUIRED_LEDGER_KEYS = {
     "commit",
 }
 
+VALID_STAGES = {f"stage{i}" for i in range(9)} | {"maintenance"}
 VALID_TYPES = {
     "prompt",
     "decision",
@@ -37,6 +39,7 @@ VALID_TYPES = {
 }
 VALID_ACTORS = {"user", "agent", "reviewer"}
 FORBIDDEN_MODEL_PLACEHOLDERS = {"planning-model", "reviewer-a", "reviewer-b", "tbd", "unknown"}
+ISO_UTC_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
 def strip_code_blocks_and_inline_code(text: str) -> str:
@@ -77,13 +80,14 @@ def check_ledger(errors: list[str]) -> None:
 
         entry_id = str(obj.get("id", ""))
         m = re.fullmatch(r"L(\d{4,})", entry_id)
+        num = 0
         if not m:
             errors.append(f"LEDGER.md line {idx} invalid id '{entry_id}' (expected L0001+)")
         else:
             num = int(m.group(1))
-            if num <= prev_num:
+            if num != prev_num + 1:
                 errors.append(
-                    f"LEDGER.md line {idx} non-monotonic id '{entry_id}' after L{prev_num:04d}"
+                    f"LEDGER.md line {idx} expected L{prev_num + 1:04d}, found '{entry_id}'"
                 )
             prev_num = num
 
@@ -91,6 +95,11 @@ def check_ledger(errors: list[str]) -> None:
             errors.append(f"LEDGER.md duplicate id: {entry_id}")
         seen_ids.add(entry_id)
 
+        ts = obj.get("timestamp")
+        if not isinstance(ts, str) or not ISO_UTC_RE.fullmatch(ts):
+            errors.append(f"LEDGER.md {entry_id}: invalid UTC timestamp '{ts}'")
+        if obj.get("stage") not in VALID_STAGES:
+            errors.append(f"LEDGER.md {entry_id}: invalid stage '{obj.get('stage')}'")
         if obj.get("type") not in VALID_TYPES:
             errors.append(f"LEDGER.md {entry_id}: invalid type '{obj.get('type')}'")
         if obj.get("actor") not in VALID_ACTORS:
@@ -104,13 +113,21 @@ def check_ledger(errors: list[str]) -> None:
         if not isinstance(artifacts, list) or not all(isinstance(a, str) for a in artifacts):
             errors.append(f"LEDGER.md {entry_id}: artifacts must be a list of strings")
 
-        # Enforce non-placeholder model identifiers on all entries after immutable L0002
+        # Enforce non-null, canonical model identifiers (preserving documented L0002-L0038 append-only history)
         model_val = obj.get("model")
-        if prev_num >= 3 and isinstance(model_val, str):
-            if model_val.strip().lower() in FORBIDDEN_MODEL_PLACEHOLDERS:
-                errors.append(
-                    f"LEDGER.md {entry_id}: placeholder model '{model_val}' is disallowed"
-                )
+        if obj.get("actor") != "user" and num >= 3:
+            if not isinstance(model_val, str) or not model_val.strip():
+                errors.append(f"LEDGER.md {entry_id}: non-user entry requires non-empty model")
+            else:
+                low = model_val.strip().lower()
+                if low in FORBIDDEN_MODEL_PLACEHOLDERS:
+                    errors.append(
+                        f"LEDGER.md {entry_id}: placeholder model '{model_val}' is disallowed"
+                    )
+                if num >= 39 and (low == "gemini-execution-agent" or " & " in low):
+                    errors.append(
+                        f"LEDGER.md {entry_id}: Stage 8+ model '{model_val}' must be a single canonical identifier"
+                    )
 
 
 def extract_bib_keys(errors: list[str]) -> set[str]:
@@ -157,28 +174,65 @@ def has_disallowed_symbol(ch: str) -> bool:
 
 def check_mermaid_blocks(rel: str, text: str, errors: list[str]) -> None:
     for block in re.findall(r"(?ms)^```\{?mermaid\}?[^\n]*\n(.*?)^```", text):
-        for line in block.splitlines():
-            s = line.strip()
-            if not s or s.startswith(("%%", "flowchart", "graph", "sequenceDiagram", "participant", "Note", "loop", "alt", "else", "end", "subgraph")):
+        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+        is_seq = any(ln.startswith("sequenceDiagram") for ln in lines)
+        for s in lines:
+            if s.startswith(("%%", "flowchart", "graph", "sequenceDiagram", "direction", "loop", "alt", "else", "end")):
                 continue
-            # Check square-bracket node labels containing (, ), or : that are not double-quoted
-            for label in re.findall(r"[A-Za-z0-9_-]+\[([^\]\"]+)\]", s):
-                if any(c in label for c in ("(", ")", ":")):
-                    errors.append(f"{rel}: unquoted Mermaid label '[{label}]' with special chars")
+            if is_seq:
+                if s.startswith("participant "):
+                    if any(ch in s for ch in ("(", ")", ";", "<", ">")):
+                        errors.append(f"{rel}: risky chars in sequenceDiagram participant '{s}'")
+                elif s.startswith("Note "):
+                    if ";" in s:
+                        errors.append(f"{rel}: semicolon in sequenceDiagram Note '{s}'")
+                elif ":" in s:
+                    if any(ch in s.split(":", 1)[1] for ch in ("<", "[", "]", ";")):
+                        errors.append(f"{rel}: risky syntax in sequenceDiagram message '{s}'")
+                continue
+
+            if s.startswith(("subgraph",)):
+                continue
+            # Check unquoted node labels containing (, ), or :
+            for opener, closer, pat in (
+                ("[", "]", r"[A-Za-z0-9_-]+\[([^\]\"]+)\]"),
+                ("(", ")", r"[A-Za-z0-9_-]+\(([^)\"]+)\)(?!\))"),
+                ("{", "}", r"[A-Za-z0-9_-]+\{([^}\"]+)\}"),
+            ):
+                for label in re.findall(pat, s):
+                    if any(c in label for c in ("(", ")", ":", "[", "]")):
+                        errors.append(
+                            f"{rel}: unquoted Mermaid label '{opener}{label}{closer}' with special chars"
+                        )
 
 
 def check_tables(rel: str, text: str, errors: list[str]) -> None:
-    for line in text.splitlines():
+    lines = text.splitlines()
+    for idx, line in enumerate(lines):
         s = line.strip()
-        if s.startswith("|") and s.endswith("|"):
-            cols = len([c for c in s.strip("|").split("|")])
-            if cols > 7:
-                errors.append(f"{rel}: markdown table has {cols} columns (> 7 limit)")
-                break
+        if not (s.startswith("|") and s.endswith("|")):
+            continue
+        cells = re.split(r"(?<!\\)\|", s.strip("|"))
+        if len(cells) > 7:
+            errors.append(f"{rel}:{idx + 1}: markdown table has {len(cells)} columns (> 7 limit)")
+
+
+def collect_anchors(qmd_files: list[Path]) -> set[str]:
+    anchors: set[str] = set()
+    for qmd in qmd_files:
+        raw = qmd.read_text(encoding="utf-8")
+        for m in re.finditer(r"\{#((?:fig|tbl|sec|eq|lst)-[A-Za-z0-9_-]+)\}", raw):
+            anchors.add(m.group(1))
+        for m in re.finditer(r"^%%\|\s*label:\s*((?:fig|tbl|sec|eq|lst)-[A-Za-z0-9_-]+)", raw, re.M):
+            anchors.add(m.group(1))
+    return anchors
 
 
 def check_qmd_files(bib_keys: set[str], errors: list[str]) -> None:
     qmd_files = sorted(ROOT.glob("*.qmd")) + sorted((ROOT / "chapters").glob("*.qmd"))
+    anchors = collect_anchors(qmd_files)
+    yt_global: dict[str, list[str]] = defaultdict(list)
+
     for qmd in qmd_files:
         raw_text = qmd.read_text(encoding="utf-8")
         rel = qmd.relative_to(ROOT).as_posix()
@@ -188,7 +242,18 @@ def check_qmd_files(bib_keys: set[str], errors: list[str]) -> None:
                 errors.append(f"{rel}: contains disallowed emoji/dingbat U+{ord(ch):04X}")
                 break
 
+        fence_count = sum(1 for ln in raw_text.splitlines() if ln.strip().startswith("```"))
+        if fence_count % 2 != 0:
+            errors.append(f"{rel}: odd number of triple-backtick code fences ({fence_count}); check for unclosed block")
+
         check_mermaid_blocks(rel, raw_text, errors)
+
+        # Flag literal double-hyphens in numeric ranges inside inline backticks (e.g. `1--10 kHz`)
+        text_no_fences = re.sub(r"(?ms)^```[^\n]*\n.*?^```\s*$", "", raw_text)
+        for line in text_no_fences.splitlines():
+            for span in re.findall(r"`([^`\n]+)`", line):
+                if re.search(r"\d--\d", span):
+                    errors.append(f"{rel}: double-hyphen inside backticks renders literally: `{span}`")
 
         prose_text = strip_code_blocks_and_inline_code(raw_text)
         check_tables(rel, prose_text, errors)
@@ -196,9 +261,12 @@ def check_qmd_files(bib_keys: set[str], errors: list[str]) -> None:
         if re.search(r"\b(TODO|TBD|FIXME)\b", prose_text):
             errors.append(f"{rel}: contains TODO/TBD/FIXME placeholder")
 
-        # Validate both bracketed ([@Key]) and narrative (@Key) citations
-        for key in re.findall(r"(?<![A-Za-z0-9_.\-/])@([A-Za-z][A-Za-z0-9_:-]*)", prose_text):
+        # Validate both BibTeX citations and internal Quarto cross-references
+        for raw_key in re.findall(r"(?<![A-Za-z0-9_.\-/])@([A-Za-z][A-Za-z0-9_:-]*)", prose_text):
+            key = raw_key.rstrip(":")
             if key.startswith(("fig-", "tbl-", "sec-", "eq-", "lst-")):
+                if key not in anchors:
+                    errors.append(f"{rel}: unresolved cross-reference '@{key}'")
                 continue
             if key not in bib_keys:
                 errors.append(f"{rel}: missing BibTeX key '@{key}' in references.bib")
@@ -215,30 +283,37 @@ def check_qmd_files(bib_keys: set[str], errors: list[str]) -> None:
                         f"{rel} ## {sec_title}: missing 'Further Exploration: Wikipedia & Video Resources' callout"
                     )
                 wiki_links = set(re.findall(r"https://en\.wikipedia\.org/wiki/[^\s)\]>]+", sec))
-                yt_links = set(
-                    re.findall(
-                        r"https://(?:www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11}|youtu\.be/[A-Za-z0-9_-]{11})",
-                        sec,
-                    )
+                yt_ids = re.findall(
+                    r"https://(?:www\.youtube\.com/watch\?v=|youtu\.be/)([A-Za-z0-9_-]{11})",
+                    sec,
                 )
-                if len(wiki_links) < 2:
+                for vid in yt_ids:
+                    yt_global[vid].append(f"{rel} ## {sec_title}")
+
+                if not (2 <= len(wiki_links) <= 3):
                     errors.append(
-                        f"{rel} ## {sec_title}: expected >= 2 verified Wikipedia links, found {len(wiki_links)}"
+                        f"{rel} ## {sec_title}: expected 2-3 Wikipedia links, found {len(wiki_links)}"
                     )
-                if len(yt_links) < 1:
+                if not (1 <= len(set(yt_ids)) <= 2):
                     errors.append(
-                        f"{rel} ## {sec_title}: expected >= 1 verified YouTube watch link, found {len(yt_links)}"
+                        f"{rel} ## {sec_title}: expected 1-2 YouTube watch links, found {len(set(yt_ids))}"
                     )
+
+    for vid, locs in sorted(yt_global.items()):
+        if len(locs) > 1:
+            errors.append(f"Duplicate YouTube video '{vid}' across sections: {locs}")
 
 
 def check_special_chapters(errors: list[str]) -> None:
     prop_file = ROOT / "chapters" / "12-evaluation-properties.qmd"
     if prop_file.exists():
         text = prop_file.read_text(encoding="utf-8")
-        props = set(re.findall(r"\bP(0[1-9]|[1-9][0-9])\b", text))
-        if len(props) < 50:
+        defined_props = sorted(set(re.findall(r"(?m)^\|\s*`(P\d{2})`\s*\|", text)))
+        expected = [f"P{i:02d}" for i in range(1, 61)]
+        if defined_props != expected:
+            missing = sorted(set(expected) - set(defined_props))
             errors.append(
-                f"chapters/12-evaluation-properties.qmd: found {len(props)} properties, expected >= 50"
+                f"chapters/12-evaluation-properties.qmd: expected table rows P01..P60, missing={missing}, count={len(defined_props)}"
             )
 
     sys_file = ROOT / "chapters" / "13-system-types-and-top3.qmd"

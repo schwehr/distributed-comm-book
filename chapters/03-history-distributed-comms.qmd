@@ -11,9 +11,9 @@ In 1984, Birrell and Nelson at Xerox PARC published the seminal design of **Remo
 Yet synchronous 1-to-1 RPC struggled whenever multiple distributed replicas needed consistent state despite node crashes. Kenneth Birman and Thomas Joseph at Cornell University introduced **group communication** and **virtual synchrony** in the **Isis** toolkit [@Birman1987ISIS], ensuring that process groups observe membership changes and multicast messages in a mutually consistent logical order. Isis directly powered fault-tolerant air-traffic control and financial trading systems, proving that reliable multicast primitives could replace brittle point-to-point RPC meshes.
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
-- Wikipedia: [ONC RPC](https://en.wikipedia.org/wiki/ONC_RPC), [External Data Representation](https://en.wikipedia.org/wiki/External_Data_Representation), [Reliable multicast](https://en.wikipedia.org/wiki/Reliable_multicast)
+- Wikipedia: [Sun RPC](https://en.wikipedia.org/wiki/Sun_RPC), [External Data Representation](https://en.wikipedia.org/wiki/External_Data_Representation), [Reliable multicast](https://en.wikipedia.org/wiki/Reliable_multicast)
 - YouTube: [Computer History Museum — ARPANET History: Origins of the Internet (Larry Roberts)](https://www.youtube.com/watch?v=EXVXtIqXXw4)
-- YouTube: [Ian Pitchford (Connected History) — TCP/IP, 1981–1983: A Plan to Change the ARPANET's Protocol](https://www.youtube.com/watch?v=5pr_fz52tQc)
+- YouTube: [Evidence Press (Ian Pitchford / Connected History) — TCP/IP, 1981–1983: A Plan to Change the ARPANET's Protocol](https://www.youtube.com/watch?v=5pr_fz52tQc)
 :::
 
 ## The Birth of Enterprise Publish-Subscribe and Message-Oriented Middleware
@@ -52,24 +52,25 @@ Bridging a 100 Hz VxWorks motor controller, a 10 Hz C++ stereo-vision workstatio
 ```{mermaid}
 %%| label: fig-lineage
 %%| fig-cap: "Historical lineage of distributed communications protocols across enterprise messaging and field robotics."
+%%| fig-width: 6.2
 flowchart TD
-  RPC["RPC & XDR (1984-1988)<br/>Xerox PARC (Birrell & Nelson) / Sun ONC"] --> CORBA["OMG CORBA & GIOP/CDR (1991+)<br/>Real-Time CORBA / TAO"]
+  RPC["RPC & XDR (1984-1988)<br/>Birrell & Nelson / Sun ONC"] --> CORBA["OMG CORBA & GIOP (1991+)<br/>Real-Time CORBA / TAO"]
   TIB["TIBCO Information Bus (1993)<br/>Subject-Based Pub/Sub"] --> DDS["OMG DDS & RTPS (2004+)<br/>Data-Centric Pub/Sub"]
   NDDS["Stanford / RTI NDDS (1994)<br/>Brokerless UDP Pub/Sub"] --> DDS
   TCA["CMU TCA (1988-1994)<br/>Reid Simmons"] --> TCX["CMU TCX (1993-1994)<br/>Christopher Fedor"]
   TCA --> TCM["CMU TCM / TDL (1998)<br/>Simmons & Apfelbaum"]
   TCX --> IPT["CMU IPT (1996)<br/>Jay Gowdy"]
   TCX --> IPC["CMU IPC (1994-2001)<br/>Simmons / CARMEN"]
-  IPC -.-> BOSS["CMU Boss SimpleComms (2007)<br/>Tartan Racing TRUCS"]
-  IPT --> RTC["CMU NREC RTC (c. 1998)<br/>Jorgen Pedersen (SHM + RT)"]
-  RTPS_CMU["CMU SEI RT-Pub/Sub (1995)<br/>Rajkumar, Gagliardi, Sha"] --> DDS
-  IPC --> ROS1["ROS 1 TCPROS/UDPROS (2007-2010)<br/>Willow Garage"]
-  PS["Player/Stage & Switchyard (2000-2007)"] -.-> ROS1
+  IPC -.-> BOSS["CMU Boss SimpleComms<br/>(2007, Tartan Racing)"]
+  IPT --> RTC["CMU NREC RTC (1998)<br/>Jorgen Pedersen (SHM)"]
+  RTPS_CMU["CMU SEI RT-PS (1995)<br/>Rajkumar & Sha"] --> DDS
+  IPC --> ROS1["ROS 1 TCPROS/UDPROS<br/>(2007-2010)"]
+  PS["Player/Stage (2000-2007)"] -.-> ROS1
   DDS --> ROS2["ROS 2 RMW (2015-2026)<br/>DDS & rmw_zenoh"]
   ROS1 --> ROS2
-  MOM["IBM MQ (1993) & JMS (1998)"] --> AMQP["AMQP (2006+) / RabbitMQ (2007+) & Celery (2009+)"]
+  MOM["IBM MQ (1993) & JMS (1998)"] --> AMQP["AMQP / RabbitMQ (2007+)<br/>& Celery (2009+)"]
   TIB --> KAFKA["Kafka (2011) & NATS (2010+)"]
-  DDS --> ZENOH["Eclipse Zenoh (2017+)<br/>Edge-to-Cloud Pub/Sub/Query"]
+  DDS --> ZENOH["Eclipse Zenoh (2017+)<br/>Pub/Sub & Query"]
   ZENOH --> ROS2
 ```
 

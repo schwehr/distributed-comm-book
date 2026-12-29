@@ -31,16 +31,17 @@ Rather than writing yet another bespoke wire protocol from scratch, **ROS 2** se
 ```{mermaid}
 %%| label: fig-ros2-stack
 %%| fig-cap: "ROS 2 layered software stack decoupling user client libraries (rclcpp/rclpy) from interchangeable RMW middleware backends."
+%%| fig-width: 6.2
 flowchart TB
-  App["User Nodes and Packages (Nav2, MoveIt 2)"] --> Cpp["rclcpp (C++ Client Library)"]
-  App --> Py["rclpy (Python Client Library)"]
+  App["User Nodes (Nav2, MoveIt 2)"] --> Cpp["rclcpp (C++ Client)"]
+  App --> Py["rclpy (Python Client)"]
   Cpp --> RCL["rcl (ROS Client Library in C)"]
   Py --> RCL
-  RCL --> RMW["rmw (ROS Middleware Interface in C)"]
-  RMW --> Fast["rmw_fastrtps_cpp (eProsima Fast DDS)"]
-  RMW --> Cyc["rmw_cyclonedds_cpp (Eclipse Cyclone DDS)"]
-  RMW --> Con["rmw_connextdds (RTI Connext DDS)"]
-  RMW --> Zen["rmw_zenoh_cpp (Eclipse Zenoh)"]
+  RCL --> RMW["rmw (ROS Middleware C API)"]
+  RMW --> Fast["rmw_fastrtps_cpp<br/>(Fast DDS)"]
+  RMW --> Cyc["rmw_cyclonedds_cpp<br/>(Cyclone DDS)"]
+  RMW --> Con["rmw_connextdds<br/>(Connext DDS)"]
+  RMW --> Zen["rmw_zenoh_cpp<br/>(Eclipse Zenoh)"]
   Fast --> Net["UDP / TCP / QUIC / Multicast / SHM / TLS / DTLS"]
   Cyc --> Net
   Con --> Net
@@ -86,7 +87,7 @@ For real-time engineers moving from bare-metal RTOS loops or CORBA ORBs, ROS 2's
 
 ::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
 - Wikipedia: [Zero-copy](https://en.wikipedia.org/wiki/Zero-copy), [Public key infrastructure](https://en.wikipedia.org/wiki/Public_key_infrastructure), [Serialization](https://en.wikipedia.org/wiki/Serialization)
-- YouTube: [The Construct Robotics Institute (Mikael Arguedas) — RDP080: Securing ROS2 with SROS2](https://www.youtube.com/watch?v=MG2bHKdohgc), [Canonical Ubuntu — ROS 2 Secure Launch](https://www.youtube.com/watch?v=5gwKVQwyy9g)
+- YouTube: [The Construct Robotics Institute (Mikael Arguedas) — RDP080: Securing ROS2 with SROS2](https://www.youtube.com/watch?v=MG2bHKdohgc), [Ubuntu Robotics — ROS 2 Secure Launch](https://www.youtube.com/watch?v=5gwKVQwyy9g)
 :::
 
 ## Beyond Vanilla DDS: Micro-ROS (`DDS-XRCE`) and `rmw_zenoh` {#sec-microros-zenoh}
