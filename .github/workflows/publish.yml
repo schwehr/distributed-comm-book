@@ -47,12 +47,14 @@ jobs:
         run: |
           echo "$HOME/.TinyTeX/bin/x86_64-linux" >> "$GITHUB_PATH"
           export PATH="$HOME/.TinyTeX/bin/x86_64-linux:$HOME/bin:$PATH"
-          PKGS="koma-script xurl microtype booktabs longtable tcolorbox framed fvextra graphics etoolbox amsmath float amsfonts xcolor hyperref geometry pgf environ pdfcol fontspec unicode-math lualatex-math lm selnolig bookmark upquote caption adjustbox collectbox needspace"
+          PKGS="koma-script xurl microtype booktabs tools tcolorbox framed fvextra graphics etoolbox amsmath float amsfonts xcolor hyperref geometry pgf environ pdfcol fontspec unicode-math lualatex-math lm selnolig bookmark upquote caption adjustbox collectbox needspace xkeyval trimspaces tikzfill"
           if command -v tlmgr >/dev/null 2>&1; then
-            tlmgr install $PKGS
+            TLMGR="tlmgr"
           else
-            quarto call tlmgr install $PKGS
+            TLMGR="quarto call tlmgr"
           fi
+          $TLMGR update --self
+          $TLMGR install $PKGS
           quarto install chrome-headless-shell --no-prompt
           quarto check
 
