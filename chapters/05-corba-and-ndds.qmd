@@ -1,0 +1,86 @@
+# From Distributed Objects to Data-Centricity: CORBA and NDDS {#sec-corba-ndds}
+
+By the early 1990s, distributed systems faced a stark architectural divergence. Enterprise consortia sought universal, language-independent **distributed objects**—extending object-oriented programming across networks via standardized Remote Procedure Calls. Simultaneously, control and robotics engineers discovered that object-oriented RPC collapsed under high-rate sensor streaming, motivating Stanford University's **Network Data Delivery Service (NDDS)**—the direct precursor to the OMG Data Distribution Service (DDS).
+
+## CORBA: Distributed Objects, IDL, GIOP/IIOP, and CDR
+
+Founded in 1989, the **Object Management Group (OMG)** released CORBA 1.0 in October 1991 and evolved it through **CORBA 3.3** [@OMGCORBA33] to allow client programs in C++, Java, Ada, or Python to invoke methods on remote server objects transparently across heterogeneous hardware and operating systems.
+
+CORBA rested on four technical pillars:
+
+1. **OMG Interface Definition Language (IDL)**: A declarative, language-neutral contract specifying data structs, exceptions, and object interfaces. An IDL compiler generated client *stubs* (proxies) and server *skeletons* (dispatchers) automatically:
+
+```idl
+module Robotics {
+  struct Pose2D {
+    double x;
+    double y;
+    double theta;
+  };
+  interface Localizer {
+    Pose2D get_current_pose();
+  };
+};
+```
+
+2. **Object Request Broker (ORB) and Object Adapters**: The ORB acted as the client-server middleware core locating target objects (identified by Interoperable Object References, or IORs), managing connection pools, and dispatching incoming calls through the Portable Object Adapter (POA, introduced in CORBA 2.2 to supersede the legacy Basic Object Adapter).
+3. **GIOP and IIOP**: CORBA 2.0 (adopted late 1994, released 1995) standardized the **General Inter-ORB Protocol (GIOP)** and its concrete TCP/IP mapping, the **Internet Inter-ORB Protocol (IIOP)**, guaranteeing that a client compiled with Vendor A's ORB could invoke a server running on Vendor B's ORB.
+4. **Common Data Representation (CDR)**: GIOP serialized IDL types using **CDR**, a compact binary wire encoding supporting *receiver-makes-it-right* byte ordering (represented as an 8-bit `byte_order` boolean in GIOP 1.0, and as bit 0 of the 1-octet `flags` field in GIOP 1.1--1.3, allowing senders to write native endianness and forcing mismatched receivers to swap) along with strict natural alignment (e.g., 8-byte `double` aligned on 8-byte boundaries, with GIOP 1.2 enforcing 8-byte body alignment relative to message start).
+
+For enterprise client-server invocations, CORBA's IDL + CDR pipeline was an enduring triumph—so clean that OMG DDS later built directly upon OMG IDL 4.2 and extensible **XCDR/XCDR2** encodings (which refine CDR with, for example, 4-byte alignment caps in `PLAIN_CDR2`), while ROS 2 adapts `.msg`/`.srv`/`.action` schemas to IDL and CDR via `rosidl_adapter`.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Common Object Request Broker Architecture](https://en.wikipedia.org/wiki/Common_Object_Request_Broker_Architecture), [Interface description language](https://en.wikipedia.org/wiki/Interface_description_language), [General Inter-ORB Protocol](https://en.wikipedia.org/wiki/General_Inter-ORB_Protocol)
+- YouTube: [Education 4u — CORBA Architecture | Part-1/2 | Distributed Systems | Lec-45 | Bhanu Priya](https://www.youtube.com/watch?v=aEOfsRKTlv0)
+:::
+
+## Real-Time CORBA, ACE/TAO, and Lessons for Field Robotics
+
+Standard CORBA suffered severe unpredictability in embedded and real-time systems: ORBs dynamically allocated heap memory, lacked thread-priority propagation across network calls, and coupled callers to synchronous TCP connections. To bridge this gap, Douglas C. Schmidt and colleagues created **TAO (The ACE ORB)**—an open-source C++ implementation built on the Adaptive Communication Environment (ACE)—and helped drive the OMG **Real-Time CORBA** specification [@OMGRTCORBA12].
+
+TAO introduced **Real-Time Event Channels** [@Harrison1997TAO], thread pools with lane priorities, explicit priority-banded connections (preventing low-priority telemetry from blocking high-priority servo commands behind a single TCP socket), and predictable IDL-generated dispatch tables. Real-Time CORBA achieved genuine success in avionics mission computers, radar processing, and Japanese robotics (notably **OpenRTM-aist** / OMG Robot Technology Component [@Ando2005OpenRTM], distinct from the Real-Time Communications frameworks disambiguated in Chapter 4).
+
+Nevertheless, CORBA largely receded from mainstream distributed computing and mobile field robotics by the late 2000s. In his celebrated 2006 postmortem *"The Rise and Fall of CORBA"* [@Henning2006CORBA], former CORBA specification contributor Michi Henning diagnosed its enterprise decline—citing committee-driven specification bloat, awkward C++ memory-ownership mappings, and poor versioning/firewall friendliness. Field robotics deployments subsequently exposed two additional transport mismatches:
+
+- **Object-centric mismatch for data streams**: Modeling a 200 Hz IMU or 30 Hz LiDAR as a stateful remote *object* whose methods callers invoke conflates *data distribution* with *object lifecycle*. If a sensor restarts, old IOR object references break unless complex naming/trading services are re-queried.
+- **TCP, NAT, and wireless fragility**: IIOP's connection-oriented TCP design struggled with UDP multicast sensor fan-out, Network Address Translation (NAT) traversal, and lossy wireless field links.
+
+These combined enterprise and robotics lessons taught middleware architects an enduring principle: **control and perception pipelines should share typed data topics rather than invoke remote object methods**—while preserving CORBA's best contributions, OMG IDL and CDR.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Object request broker](https://en.wikipedia.org/wiki/Object_request_broker), [Serialization](https://en.wikipedia.org/wiki/Serialization), [Real-time computing](https://en.wikipedia.org/wiki/Real-time_computing)
+- YouTube: [Education 4u — Distributed Objects | Distributed System | Lec-42 | Bhanu Priya](https://www.youtube.com/watch?v=zbD12lQ4L-c)
+:::
+
+## NDDS: Birth of Data-Centric Publish-Subscribe
+
+While the CORBA consortium refined object-oriented RPC, Stanley Schneider, Gerardo Pardo-Castellote, and colleagues at Stanford University's Aerospace Robotics Laboratory (ARL) confronted the real-time communication needs of free-flying space robot testbeds and dual-arm manipulators. Building alongside their component-based real-time programming framework **ControlShell** [@Schneider1995ControlShell]—already being commercialized by **Real-Time Innovations (RTI)**, founded by Schneider and colleagues in 1991—Pardo-Castellote and Schneider unveiled the **Network Data Delivery Service (NDDS)** at IEEE ICRA 1994 [@PardoCastellote1994NDDS], and RTI subsequently commercialized NDDS as well.
+
+NDDS broke decisively with both CORBA ORBs and CMU's centralized `central` server (Chapter 4, @sec-cmu-lineage):
+
+1. **Symmetric, Brokerless Data-Centricity**: NDDS eliminated central brokers from the data path. Publishers (**Sources** or producers) and subscribers (**Sinks** or consumers) discovered each other symmetrically over the LAN and transmitted data directly peer-to-peer over **UDP/IP** (unicast or IP multicast), achieving sub-millisecond transport without TCP head-of-line blocking.
+2. **Continuous State-Update Semantics**: Designed specifically for physical control loops, NDDS treated messages as *updates to named real-time state variables* rather than discrete RPC events. Each Source advertised a **persistence** duration (how long a sample remains valid) and **strength** (priority weight for resolving redundant backups), while each Sink declared a minimum **separation** (rate throttling) and **deadline** (alerting the controller if fresh data stopped arriving).
+3. **Stateless-Friendly Fault Recovery & Arbitrary Redundancy**: Multiple backup estimators could publish to the same topic simultaneously; **strength arbitration** ensured the highest-strength healthy Source won automatically, failing over smoothly to a secondary Source if the primary went silent.
+4. **Cross-Platform Real-Time Portability**: Using an external data representation model (`nddsgen` generating C marshalling from `.x` XDR specifications; cf. Chapter 3), NDDS spanned VxWorks, LynxOS, Solaris, IRIX, and Linux across VMEbus backplanes and Ethernet.
+
+```{mermaid}
+%%| label: fig-corba-vs-ndds
+%%| fig-cap: "Architectural contrast: CORBA's object-centric RPC over TCP/IIOP versus NDDS's brokerless data-centric pub/sub over UDP."
+flowchart LR
+  subgraph C["CORBA (Object-Centric RPC)"]
+    CL["Client Stub"] -->|"IIOP / TCP Method Call"| ORB["Server ORB + POA"]
+    ORB --> OBJ["Stateful Remote Object"]
+  end
+  subgraph N["NDDS (Data-Centric Pub/Sub)"]
+    SRC1["Primary Source (Strength 10)"] -->|"UDP Unicast/Multicast"| SNK1["Control Sink (Deadline 10 ms)"]
+    SRC2["Backup Source (Strength 5)"] -.->|"Automatic Failover"| SNK1
+    SRC1 -->|"Direct Fan-Out"| SNK2["Logger Sink"]
+  end
+```
+
+By 2001--2003, RTI—together with Dutch naval-systems contractor Hollandse Signaalapparaten (Signaal, later **Thales**), whose team had developed a complementary real-time pub/sub layer called **SPLICE**—brought the data-centric architecture to the Object Management Group. Adopted as **OMG DDS 1.0** in June 2003 and formally published in June 2004 [@PardoCastellote2003DDS], NDDS's Sources, Sinks, strengths, deadlines, and UDP wire model directly formed the bedrock of modern industrial and robotics pub/sub middleware.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Data Distribution Service](https://en.wikipedia.org/wiki/Data_Distribution_Service), [Publish–subscribe pattern](https://en.wikipedia.org/wiki/Publish%E2%80%93subscribe_pattern), [User Datagram Protocol](https://en.wikipedia.org/wiki/User_Datagram_Protocol)
+- YouTube: [Intrepid Control Systems — DDS Explained in 5 Minutes | Data Distribution Service Overview (OMG Standard)](https://www.youtube.com/watch?v=9VB5dR9CumI)
+:::

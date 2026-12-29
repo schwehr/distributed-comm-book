@@ -1,0 +1,102 @@
+# Robot Operating System (ROS 1 and ROS 2) {#sec-ros-ros2}
+
+> *ROS 2 was designed from the ground up to meet industrial requirements while preserving the developer ergonomics that made ROS 1 the lingua franca of robotics research.*
+> --- Architecture principle summarized from [@Macenski2022ROS2]
+
+Whereas CORBA standardized remote objects for enterprise distributed computing and NDDS/DDS standardized wire-level real-time data distribution for defense and aerospace, the **Robot Operating System (ROS)** [@Quigley2009ROS] turned peer-to-peer publish-subscribe into the everyday software substrate of robotics laboratories and commercial autonomous systems worldwide. Tracing the architectural leap from **ROS 1** to **ROS 2** [@Macenski2022ROS2] exposes almost every distributed systems trade-off introduced in Chapters 1--6: central naming masters versus decentralized peer discovery, TCP streaming versus UDP/SHM/DDS transport semantics, best-effort academic prototypes versus safety- and security-engineered production fleets.
+
+## ROS 1: Master-Mediated XML-RPC, TCPROS, and Lessons from Scale {#sec-ros1}
+
+Introduced by Morgan Quigley, Brian Gerkey, Andrew Ng, and Willow Garage collaborators in 2009 [@Quigley2009ROS], **ROS 1** drew explicit inspiration from earlier robotic IPC systems---most notably Carnegie Mellon's **TCX** [@Fedor1994TCX], **IPC** [@Simmons2001IPC], and Player/Stage---while adapting them to modern multi-core Linux workstations. Structurally, ROS 1's communication plane mirrors the central-broker discovery model of CMU IPC: a single process called **`roscore`** hosts the **ROS Master** and **Parameter Server**.
+
+1. **Control-Plane Registration (`XML-RPC`)**: Upon startup, each publisher and subscriber node registers its topic name, message MD5 sum, and listening URI with the ROS Master over HTTP **XML-RPC**. The Master notifies subscribers of matching publishers.
+2. **Direct Data-Plane Sockets (`TCPROS` / `UDPROS`)**: Once matched, nodes bypass `roscore` and open direct peer-to-peer **TCP sockets (`TCPROS`)**---or optionally best-effort **UDP sockets (`UDPROS`)** in `roscpp`---for serialized payload transfer using compact little-endian `.msg` wire serialization (where per-message payloads omit field tags while connection negotiation headers transmit `md5sum`, `type`, and `message_definition` to verify schema consistency).
+3. **Synchronous Services and Actionlib**: Request-reply **Services** open persistent or transient `TCPROS` sockets with binary header negotiation, while long-running preemptable goals use **`actionlib`**, layered idiomatically atop five publish-subscribe topics (`goal`, `cancel`, `status`, `feedback`, `result`).
+
+::: {.callout-note title="Beginner Intuition: Why ROS 1 Struggled Outside the Lab"}
+Imagine an air-traffic control tower (`roscore`) running on a single Wi-Fi laptop in a clean indoor lab. Once pilots (`nodes`) receive phone numbers from the tower, they call one another directly. Outside the lab, however, five cracks appear immediately: (1) if the tower reboots, *new* nodes cannot discover anyone; (2) Wi-Fi drops cause TCP head-of-line stalls and retransmission storms, freezing stale teleoperation or lidar streams; (3) because `TCPROS` offers only a single reliable TCP stream profile per socket (with single-sample publisher `latch=True` and `roscpp`-only `UDPROS`), engineers cannot configure per-topic deadline/liveliness watchdogs, multi-sample `TRANSIENT_LOCAL` history, or `RxO` compatibility contracts; (4) clear-text sockets lack built-in authentication or encryption; and (5) ROS 1 nodes cannot easily share a zero-copy memory ring across processes unless rewritten into specialized single-process `nodelets`.
+:::
+
+By the mid-2010s, commercial deployments on multi-robot warehouses, autonomous trucks, and lossy outdoor radios pushed ROS 1 past its design envelope [@Macenski2022ROS2]: a central-master single point of failure (SPOF) in `roscore`, lack of authentication/encryption, Linux-centric POSIX dependencies, absence of built-in deterministic real-time execution control, and fragile multi-robot Wide Area Network (WAN) bridging.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Robot Operating System](https://en.wikipedia.org/wiki/Robot_Operating_System), [XML-RPC](https://en.wikipedia.org/wiki/XML-RPC), [Remote procedure call](https://en.wikipedia.org/wiki/Remote_procedure_call)
+- YouTube: [Royal Research - Official — ROS 1 vs ROS 2: Understanding the Evolution of Modern Robotics Software & Which One to Learn](https://www.youtube.com/watch?v=Y587ywBYSog)
+:::
+
+## ROS 2 Architecture: `rcl`, `rmw`, DDS Mapping, and Communication Primitives {#sec-ros2-arch}
+
+Rather than writing yet another bespoke wire protocol from scratch, **ROS 2** separated the robotics application API from the underlying network transport via a layered middleware abstraction [@Macenski2022ROS2], shown in @fig-ros2-stack:
+
+```{mermaid}
+%%| label: fig-ros2-stack
+%%| fig-cap: "ROS 2 layered software stack decoupling user client libraries (rclcpp/rclpy) from interchangeable RMW middleware backends."
+flowchart TB
+  App["User Nodes and Packages (Nav2, MoveIt 2)"] --> Cpp["rclcpp (C++ Client Library)"]
+  App --> Py["rclpy (Python Client Library)"]
+  Cpp --> RCL["rcl (ROS Client Library in C)"]
+  Py --> RCL
+  RCL --> RMW["rmw (ROS Middleware Interface in C)"]
+  RMW --> Fast["rmw_fastrtps_cpp (eProsima Fast DDS)"]
+  RMW --> Cyc["rmw_cyclonedds_cpp (Eclipse Cyclone DDS)"]
+  RMW --> Con["rmw_connextdds (RTI Connext DDS)"]
+  RMW --> Zen["rmw_zenoh_cpp (Eclipse Zenoh)"]
+  Fast --> Net["UDP / TCP / QUIC / Multicast / SHM / TLS / DTLS"]
+  Cyc --> Net
+  Con --> Net
+  Zen --> Net
+```
+
+Notice the engineering discipline encoded in @fig-ros2-stack:
+
+- **`rcl` (ROS Client Library)**: Shared C core implementing node lifecycle, timers, clock abstraction (wall clock vs. simulation `/clock`), parameters, and executor wait-sets so `rclcpp`, `rclpy`, `rclc`, and Rust bindings stay semantically aligned.
+- **`rmw` (ROS Middleware Interface)**: Narrow C interface hiding concrete wire protocols. Swapping `RMW_IMPLEMENTATION` at launch switches between **Fast DDS**, **Cyclone DDS**, **RTI Connext**, or **Zenoh** (`rmw_zenoh_cpp`) without modifying node source code.
+- **Core Communication Primitives**:
+  - **Topics**: Typed, many-to-many asynchronous streams mapped onto DDS Topics (`rt/<topic>`) with configurable QoS profiles (`SensorDataQoS`, `ServicesQoS`, `ParametersQoS`, `SystemDefaultsQoS`).
+  - **Services**: Typed request-reply RPC implemented atop *two* paired DDS topics (`rq/<svc>Request` and `rr/<svc>Reply`, where `<svc>` is namespace-qualified without a leading slash), correlated via `rmw_request_id_t` (`writer_guid` + `sequence_number`) carried through RTPS inline QoS (`RelatedSampleIdentity`) or vendor framing headers.
+  - **Actions**: Standard first-class long-running primitives combining three services (`send_goal`, `cancel_goal`, `get_result`) and two topics (`feedback`, `status`) under `<action>/_action/*`, replacing ROS 1's ad-hoc `actionlib` conventions.
+  - **Parameters and Managed Lifecycle Nodes**: Per-node typed key-value configuration exposed via standardized parameter services, paired with finite-state **`LifecycleNode`** transitions (4 primary states `unconfigured` $\rightarrow$ `inactive` $\rightarrow$ `active` $\rightarrow$ `finalized` plus 6 transitional states) enabling deterministic bring-up ordering for safety-critical perception and control pipelines.
+
+| Dimension | ROS 1 | ROS 2 (DDS RMW) |
+|---|---|---|
+| Discovery mechanism | Central `roscore` XML-RPC Master | Decentralized RTPS SPDP/SEDP or Discovery Server |
+| Default transport | `TCPROS` (stream-oriented TCP) | DDS/RTPS over UDP multicast/unicast + SHM |
+| Quality of Service | Single reliable TCP profile; `latch` boolean | Full DDS QoS (`RELIABILITY`, `DURABILITY`, `DEADLINE`, `LIVELINESS`) |
+| Serialization | Custom `.msg` MD5 + little-endian bytes | OMG CDR / XCDR (`DDS-XTypes`) with optional type discovery |
+| Security | None built-in (clear-text sockets) | SROS2 over DDS Security (PKI, AES-GCM, access control) |
+| Lifecycle management | Unstructured startup races | Formal `LifecycleNode` state machine |
+| Supported OS targets | Linux primary | Linux, Windows, macOS, QNX, VxWorks, FreeRTOS/Zephyr |
+
+: Architectural comparison between ROS 1 and ROS 2 across control, transport, and safety dimensions [@Quigley2009ROS; @Macenski2022ROS2]. {#tbl-ros1-vs-ros2}
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Middleware (distributed applications)](https://en.wikipedia.org/wiki/Middleware_(distributed_applications)), [Data Distribution Service](https://en.wikipedia.org/wiki/Data_Distribution_Service), [Interface description language](https://en.wikipedia.org/wiki/Interface_description_language)
+- YouTube: [Wenzel Robotics — ROS 2 Explained: How Robot Programs Talk to Each Other](https://www.youtube.com/watch?v=8DvI1KBENOE)
+:::
+
+## Executors, Zero-Copy IPC, and SROS2 Security {#sec-ros2-executors-sros2}
+
+For real-time engineers moving from bare-metal RTOS loops or CORBA ORBs, ROS 2's execution model and memory pipeline deserve careful scrutiny:
+
+1. **Executors and Callback Groups**: ROS 2 separates message arrival in `rmw` from callback dispatch inside **`Executor`** instances (`SingleThreadedExecutor`, `MultiThreadedExecutor`, `StaticSingleThreadedExecutor`, and experimental `EventsExecutor` in `rclcpp`). Callback groups (`MutuallyExclusive` vs. `Reentrant`) govern concurrency, though default executors can still suffer starvation under heavy topic load unless deterministic scheduling policies or RTOS-backed wait-sets are used [@Macenski2022ROS2].
+2. **Intra-Process & Zero-Copy Loaned Messages**:
+   - *Within one OS process*: Composable nodes loaded into a shared component container exchange `std::unique_ptr` ownership across intra-process ring buffers with zero serialization.
+   - *Across OS processes*: Using `rmw` **loaned messages** backed by shared memory (for fixed-size / bounded plain-old-data message types) --- such as **Eclipse iceoryx** [@EclipseIceoryx] integrated with `rmw_cyclonedds_cpp`, or Fast DDS SHM transport --- a camera driver requests a pre-allocated shared-memory chunk, writes pixels directly, and publishes only a tiny descriptor. Wait-free pointer passing reduces multi-megabyte 4K/point-cloud IPC latency from milliseconds to tens of microseconds while keeping zero heap allocations on the critical path.
+3. **SROS2 and DDS Security**: Without cryptographic controls, any rogue laptop on a robot's Wi-Fi subnet can inject false `/cmd_vel` twist commands or spoof LiDAR topics. **SROS2** [@MayoralVilches2022SROS2] provides CLI key-management workflows (`ros2 security`) that generate **enclave-scoped** keystores (`enclaves/<enclave>/` holding `identity_ca.cert.pem`, `permissions_ca.cert.pem`, `cert.pem`, `key.pem`, and S/MIME-signed **`governance.p7s`** and **`permissions.p7s`** generated from XML policy files) consumed by the **OMG DDS Security** [@OMGDDSSecurity12] mandatory core plugins (`Authentication`, `AccessControl`, `Cryptographic`, alongside optional `Logging` and `DataTagging`). Thus, confidentiality (AES-GCM payload encryption), origin authentication (HMAC/ECDSA), and topic-level Role-Based Access Control (RBAC) enforce zero-trust robotics without altering application code.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Zero-copy](https://en.wikipedia.org/wiki/Zero-copy), [Public key infrastructure](https://en.wikipedia.org/wiki/Public_key_infrastructure), [Serialization](https://en.wikipedia.org/wiki/Serialization)
+- YouTube: [The Construct Robotics Institute (Mikael Arguedas) — RDP080: Securing ROS2 with SROS2](https://www.youtube.com/watch?v=MG2bHKdohgc), [Canonical Ubuntu — ROS 2 Secure Launch](https://www.youtube.com/watch?v=5gwKVQwyy9g)
+:::
+
+## Beyond Vanilla DDS: Micro-ROS (`DDS-XRCE`) and `rmw_zenoh` {#sec-microros-zenoh}
+
+While standard RTPS fits Linux single-board computers (SBCs) and x86 compute bricks well, two edges of robotics stretched vanilla DDS beyond comfort: tiny 100 KB RAM microcontrollers and large multi-robot fleets traversing lossy Wi-Fi or NATted WAN links. ROS 2 addressed both without breaking `rcl` abstractions:
+
+- **Micro-ROS (`DDS-XRCE`)**: Microcontrollers (STM32, ESP32, RP2040 running FreeRTOS, Zephyr, or NuttX) lack the RAM and socket tables to participate in SPDP/SEDP $O(N^2)$ endpoint discovery or hold full `HistoryCache` structures. **Micro-ROS** [@Belsare2023MicroROS] embeds `rclc` over the **OMG DDS for eXtremely Resource Constrained Environments (`DDS-XRCE`)** protocol [@OMGDDSXRCE10]. Tiny **XRCE Clients** talk over UART, CAN-FD, USB CDC, or UDP to a workstation-hosted **`micro_ros_agent`**, which maintains proxy DDS entities on the full RTPS dataspace. Memory footprint shrinks below $\sim 100\text{ KB}$ RAM while keeping microcontrollers first-class ROS 2 nodes.
+- **Eclipse Zenoh (`rmw_zenoh_cpp`)**: To eliminate SEDP multicast storms over Wi-Fi, simplify WAN/NAT traversal across multi-robot fleets, and unify pub/sub with geo-distributed storage queries, **`rmw_zenoh_cpp`** backed by **Eclipse Zenoh** [@Corsaro2023Zenoh] debuted as an alternative RMW for ROS 2 Jazzy Jalisco/Rolling and was elevated to official **Tier-1** RMW support in **ROS 2 Kilted Kaiju (May 2025)** per **REP-2000** (ROS Enhancement Proposal 2000) alongside Fast DDS, Cyclone DDS, and RTI Connext DDS. Zenoh routes over TCP, QUIC, UDP, or shared memory via optional lightweight routers (`zenohd`), compressing discovery overhead while keeping local peer-to-peer and shared-memory fast paths intact.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Microcontroller](https://en.wikipedia.org/wiki/Microcontroller), [Publish–subscribe pattern](https://en.wikipedia.org/wiki/Publish%E2%80%93subscribe_pattern), [IEEE 802.11](https://en.wikipedia.org/wiki/IEEE_802.11)
+- YouTube: [e-Yantra — Intro to micro-ROS (ROS for microcontrollers)](https://www.youtube.com/watch?v=c4f6-ZcVdrQ), [The Construct Robotics Institute — Zenoh ROS 2 RMW: A New Middleware Implementation (Open Class #194)](https://www.youtube.com/watch?v=VnLSM5CSbRk)
+:::

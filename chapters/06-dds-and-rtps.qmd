@@ -1,0 +1,122 @@
+# Data Distribution Service (DDS) and the RTPS Wire Protocol {#sec-dds-rtps}
+
+Standardized by the Object Management Group (OMG)---adopted as DDS 1.0 in June 2003, formally published in June 2004, and currently specified in **DDS 1.4** [@OMGDDS14] alongside its wire protocol **DDSI-RTPS 2.5** [@OMGRTPS25]---the **Data Distribution Service (DDS)** represents the culmination of twenty years of real-time pub/sub engineering from Stanford NDDS, Signaal/Thales SPLICE, and CMU SEI RT-Pub/Sub (Chapter 4 [@Rajkumar1995RTPS]) [@PardoCastellote2003DDS]. DDS decouples software modules completely across time, space, and platform while enforcing fine-grained Quality of Service (QoS) contracts on the wire.
+
+## OMG DDS Architecture and the Global Data Space
+
+DDS models distributed communication as a **Global Data Space (GDS)**—a virtual shared memory space populated by strongly typed **Topics** without any single central broker. Applications interact with the GDS through a clean hierarchy of entities:
+
+1. **Domain & `DomainParticipant`**: A `Domain` (identified by an integer `domainId`, e.g., `0`–`232`) isolates independent DDS systems sharing the same physical network. Each process creates one or more `DomainParticipant` objects inside a domain.
+2. **Topic & Keyed Instances**: A `Topic` binds a string name (e.g., `"VehicleTelemetry"`), a concrete IDL data type, and default QoS. Crucially, IDL structs can annotate one or more fields with `@key` (e.g., `uint32 vehicle_id`). Each unique key value represents a distinct **Data Instance**—allowing DDS to track history, ownership, and liveliness *per robot* inside a single topic rather than forcing separate topics per vehicle.
+3. **`Publisher` / `DataWriter` and `Subscriber` / `DataReader`**: A `DataWriter` publishes typed samples of one Topic, while a `DataReader` receives them. `Publisher` and `Subscriber` containers group multiple writers or readers to coordinate atomic or ordered updates across topics.
+4. **Content-Filtered Topics & WaitSets**: Subscribers can apply SQL-like predicates (e.g., `battery_pct < 20.0`) so unwanted samples are filtered before reaching application callbacks, and can block deterministically on `WaitSet` objects rather than relying solely on asynchronous listener threads.
+
+Extensions such as **DDS-XTypes 1.3** [@OMGDDSXTypes13] add extensible CDR (`XCDR`/`XCDR2`) structural evolution (`@appendable`, `@mutable` structs) so fleets can upgrade message schemas incrementally without simultaneous downtime.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Data Distribution Service](https://en.wikipedia.org/wiki/Data_Distribution_Service), [Quality of service](https://en.wikipedia.org/wiki/Quality_of_service), [Interface description language](https://en.wikipedia.org/wiki/Interface_description_language)
+- YouTube: [Object Computing (Adam Mitz) — Revolutionizing Data Distribution with an Open and Secure DDS](https://www.youtube.com/watch?v=yDY3lOf4XhU)
+:::
+
+## The RTPS Wire Protocol and NACK-Based Reliability
+
+Early DDS versions defined only the application API, leaving vendors unable to interoperate on the wire. Adopted by OMG in 2006 and formally published as v2.0 in April 2008, the **Real-Time Publish-Subscribe (RTPS)** wire protocol (**DDSI-RTPS**, now v2.5) [@OMGRTPS25] guarantees multi-vendor interoperability across **RTI Connext DDS**, **eProsima Fast DDS**, **Eclipse Cyclone DDS**, and **OpenDDS**.
+
+Every RTPS packet begins with a 20-byte **`HEADER`** containing the magic bytes `RTPS` (4 B), protocol version (2 B), vendor ID (2 B), and a 12-byte **`GuidPrefix`** uniquely identifying the sending `DomainParticipant` on the network. Inside each packet, one or more self-contained **Submessages** carry metadata or payloads:
+
+- **`INFO_TS` / `INFO_DST`**: Attaches high-resolution source timestamps or targets a specific destination `GuidPrefix`.
+- **`DATA` / `DATA_FRAG`**: Carries a CDR-serialized user sample (payload optional for InlineQoS-only dispose/unregister messages) or a fragment when payloads such as 4K images or LiDAR scans exceed the network MTU.
+- **`HEARTBEAT` / `HEARTBEAT_FRAG`**: Sent by a reliable `DataWriter` announcing the range of `SequenceNumber`s (`firstSN`..`lastSN`) held in its `HistoryCache` (and fragment availability for large messages).
+- **`ACKNACK` / `NACK_FRAG`**: Sent by a `DataReader` combining a cumulative positive acknowledgment (`bitmapBase` acknowledging all SNs below `bitmapBase`; `numBits = 0` is a pure positive ACK) with a compact missing-sequence bitmap requesting selective retransmission (or per-fragment repair via `NACK_FRAG`).
+- **`GAP`**: Sent by a `DataWriter` informing readers that certain sequence numbers are no longer relevant (e.g., expired or overwritten under `KEEP_LAST`).
+
+Instead of requiring a receiver to emit synchronous packet-by-packet ACKs (which causes ACK implosions over multicast), RTPS pairs periodic `HEARTBEAT` announcements with selective NACK-driven repair (`ACKNACK` / `NACK_FRAG`) on top of UDP, preserving message boundaries and preventing head-of-line blocking across unrelated topics.
+
+```{mermaid}
+%%| label: fig-rtps-reliability
+%%| fig-cap: "DDSI-RTPS reliable NACK-based repair sequence over UDP between a DataWriter and DataReader."
+sequenceDiagram
+  participant DW as RTPS DataWriter (HistoryCache)
+  participant DR as RTPS DataReader
+
+  DW->>DR: DATA (SN=1)
+  DW--xDR: DATA (SN=2) [dropped on Wi-Fi]
+  DW->>DR: DATA (SN=3)
+  DW->>DR: HEARTBEAT (firstSN=1, lastSN=3)
+  Note right of DR: Reader detects gap at SN=2; SN=3 buffered
+  DR->>DW: ACKNACK (ack<=1, missing=[2])
+  DW->>DR: DATA (SN=2) [retransmitted]
+  Note right of DR: Reader delivers SN=2, SN=3 in order
+```
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [User Datagram Protocol](https://en.wikipedia.org/wiki/User_Datagram_Protocol), [Acknowledgement (data networks)](https://en.wikipedia.org/wiki/Acknowledgement_(data_networks)), [NACK-Oriented Reliable Multicast](https://en.wikipedia.org/wiki/NACK-Oriented_Reliable_Multicast)
+- YouTube: [Intrepid Control Systems — DDS & RTPS Explained: The Middleware for Software Defined Vehicles (SDV)](https://www.youtube.com/watch?v=UaGhahFdc18)
+:::
+
+## Discovery Mechanisms and Scaling Limits
+
+How do a `DataWriter` and `DataReader` find one another without a central broker? RTPS specifies a two-phase **Simple Discovery Protocol** [@OMGRTPS25]:
+
+1. **SPDP (Simple Participant Discovery Protocol)**: Every `DomainParticipant` periodically multicasts its identity, metatraffic unicast locators (IP/ports), and liveliness lease onto the IPv4 multicast group `239.255.0.1` using deterministic UDP ports defined by DDSI-RTPS (§9.6.1.3) with `PB = 7400`, `DG = 250`, `PG = 2`, `d0 = 0`, `d1 = 10`, `d2 = 1`, `d3 = 11`:
+   - Discovery Multicast: $\text{PB} + \text{DG} \cdot \text{domainId} + d_0$ (e.g., port `7400` for `domainId = 0`)
+   - Discovery Unicast: $\text{PB} + \text{DG} \cdot \text{domainId} + d_1 + \text{PG} \cdot \text{participantId}$
+   - User Multicast: $\text{PB} + \text{DG} \cdot \text{domainId} + d_2$
+   - User Unicast: $\text{PB} + \text{DG} \cdot \text{domainId} + d_3 + \text{PG} \cdot \text{participantId}$
+   (This is why `domainId` caps at `232`, where participant `0`'s user unicast port starts at `65411` and `233` overflows 16-bit UDP ports.)
+2. **SEDP (Simple Endpoint Discovery Protocol)**: Once two participants discover each other via SPDP, their built-in reliable endpoints exchange complete metadata for every `DataWriter` and `DataReader` (topic name, type definition, and QoS policies) over **unicast** using the metatraffic locators learned from SPDP.
+
+While Simple Discovery offers effortless zero-configuration plug-and-play on small wired LANs, it exhibits severe **scaling limits** on large graphs and wireless links:
+
+- **$O(N^2)$ Control-Plane & Endpoint Scaling**: Per period, $N$ participants emit $O(N)$ SPDP multicast packets total, yet on a shared LAN every NIC still receives all $O(N)$ beacons ($O(N^2)$ aggregate reception work), and SEDP opens pairwise reliable unicast exchanges across $N(N-1)/2$ participant pairs—yielding $O(N^2 E)$ endpoint records and bursts of `HEARTBEAT`/`ACKNACK` traffic during startup. On a 100-node ROS 2 cluster, startup discovery traffic can flood NIC queues for seconds.
+- **Wi-Fi Multicast Penalty**: IEEE 802.11 access points transmit multicast frames at the lowest basic PHY rate (often 1--6 Mbps) without link-layer retries, causing frequent SPDP packet loss and intermittent "ghost" node dropouts.
+
+Production deployments mitigate these limits via **Static Discovery** (preloading XML endpoint tables for deterministic embedded vehicles) or **Discovery Servers** (centralized or replicated lookup servers such as Fast DDS Discovery Server and RTI Cloud Discovery Service, reducing pairwise discovery channels to $O(N)$ while keeping user data strictly peer-to-peer).
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Service discovery](https://en.wikipedia.org/wiki/Service_discovery), [Zero-configuration networking](https://en.wikipedia.org/wiki/Zero-configuration_networking), [IEEE 802.11](https://en.wikipedia.org/wiki/IEEE_802.11)
+- YouTube: [The Construct Robotics Institute — Server-Client Discovery | ROSDevDay2020 Trailer #6](https://www.youtube.com/watch?v=IJLSUpeJUIQ)
+:::
+
+## DDS Quality of Service (QoS) Policies and RxO Semantics
+
+OMG DDS 1.4 defines **22 standardized QoS policies** [@OMGDDS14], governed by the **Request vs. Offered (RxO)** matching model: a `DataWriter` *offers* a guarantee and a `DataReader` *requests* a minimum guarantee; two endpoints match *only if* the offered QoS is at least as strong as the requested QoS (for example, a `RELIABLE` writer satisfies a `BEST_EFFORT` reader, whereas a `BEST_EFFORT` writer **never** matches a `RELIABLE` reader). @tbl-dds-qos-core and @tbl-dds-qos-mgmt catalog all 22 policies cleanly.
+
+| # | QoS Policy | RxO? | Key Options & Operational Semantics |
+|---|---|---|---|
+| 1 | `RELIABILITY` | Yes | `BEST_EFFORT` (UDP) vs. `RELIABLE` (RTPS repair; writer `max_blocking_time` non-RxO) |
+| 2 | `DURABILITY` | Yes | `VOLATILE` (live), `TRANSIENT_LOCAL` (paired with `RELIABLE`), `TRANSIENT`, `PERSISTENT` |
+| 3 | `DURABILITY_SERVICE` | No | Controls how persistent/transient services retain and clean up historical samples |
+| 4 | `HISTORY` | No | `KEEP_LAST(depth)` (overwrite oldest in ring) vs. `KEEP_ALL` (retain all up to limits) |
+| 5 | `RESOURCE_LIMITS` | No | Bounds `max_samples`, `max_instances`, and `max_samples_per_instance` (bounded memory) |
+| 6 | `DEADLINE` | Yes | Maximum expected inter-arrival period; fires missed-deadline callback if violated |
+| 7 | `LATENCY_BUDGET` | Yes | Hint specifying tolerable delivery delay from write to read (enables batching or priority) |
+| 8 | `LIFESPAN` | No | Expiration duration after which stale samples are purged from caches |
+| 9 | `LIVELINESS` | Yes | `AUTOMATIC`, `MANUAL_BY_PARTICIPANT`, or `MANUAL_BY_TOPIC` heartbeats detecting dead writers |
+| 10 | `OWNERSHIP` | Yes | `SHARED` (multiple writers update instance) vs. `EXCLUSIVE` (highest-strength active writer wins) |
+| 11 | `OWNERSHIP_STRENGTH` | No | Numeric priority used by `EXCLUSIVE` ownership (inherited directly from NDDS) |
+
+: OMG DDS 1.4 QoS Policies (Part 1: Delivery, Persistence, Timing, and Ownership) [@OMGDDS14]. {#tbl-dds-qos-core}
+
+| # | QoS Policy | RxO? | Key Options & Operational Semantics |
+|---|---|---|---|
+| 12 | `PRESENTATION` | Yes | `Publisher`/`Subscriber` `INSTANCE`, `TOPIC`, or `GROUP` `coherent`/`ordered_access` |
+| 13 | `DESTINATION_ORDER` | Yes | `BY_RECEPTION_TIMESTAMP` vs. `BY_SOURCE_TIMESTAMP` (RTPS `INFO_TS` ordering) |
+| 14 | `TIME_BASED_FILTER` | No | Reader decimation (`minimum_separation <= DEADLINE.period`, e.g., 100 Hz to 10 Hz) |
+| 15 | `PARTITION` | No* | String/glob namespaces isolating topics (*requires non-empty set overlap to match) |
+| 16 | `TRANSPORT_PRIORITY` | No | Maps priority to OS socket / Differentiated Services Code Point (DSCP) or Time-Sensitive Networking (TSN) |
+| 17 | `USER_DATA` | No | Opaque byte metadata attached to Participants/Writers/Readers (e.g., auth/UI labels) |
+| 18 | `TOPIC_DATA` | No | Opaque byte metadata attached to Topics during discovery |
+| 19 | `GROUP_DATA` | No | Opaque byte metadata attached to Publishers/Subscribers |
+| 20 | `ENTITY_FACTORY` | No | Controls whether newly created child entities start enabled automatically |
+| 21 | `WRITER_DATA_LIFECYCLE` | No | Controls whether unregistering a keyed instance automatically disposes it |
+| 22 | `READER_DATA_LIFECYCLE` | No | Bounds how long disposed or no-longer-alive instance metadata stays in reader cache |
+
+: OMG DDS 1.4 QoS Policies (Part 2: Ordering, Filtering, Namespacing, and Lifecycle) [@OMGDDS14]. {#tbl-dds-qos-mgmt}
+
+Across the ecosystem, **RTI Connext DDS** leads in safety-critical certification (DO-178C, ISO 26262) and rich tooling; **eProsima Fast DDS** serves as a high-performance open-source default with Discovery Server and shared-memory transport; **Eclipse Cyclone DDS** offers compact footprint, strong iceoryx zero-copy integration, and real-time clarity; and **OpenDDS** provides mature permissive open-source (OpenDDS License) C++/Java support with optional CORBA/RTPS flexibility.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Data Distribution Service](https://en.wikipedia.org/wiki/Data_Distribution_Service), [Differentiated services](https://en.wikipedia.org/wiki/Differentiated_services), [Zero-copy](https://en.wikipedia.org/wiki/Zero-copy)
+- YouTube: [Real-Time Innovations — ROS 2 + DDS Interoperation](https://www.youtube.com/watch?v=GGqcrccWfeE)
+:::
