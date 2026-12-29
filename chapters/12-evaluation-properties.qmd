@@ -1,0 +1,176 @@
+# Evaluation Framework: 60 Protocol Properties Across Ten Groups {#sec-evaluation-properties}
+
+Selecting a distributed communications protocol by intuition or framework popularity invites subtle architectural failures: choosing TCP-backed brokers for 1 kHz control loops triggers head-of-line jitter, while choosing peer-to-peer UDP multicast for intermittently connected offshore vessels drops mission telemetry silently. To turn protocol engineering from folklore into disciplined systems trade-off analysis, this chapter establishes **sixty quantitative and qualitative evaluation properties (`P01`--`P60`)** partitioned into **ten cohesive architectural groups (A--J)** (@tbl-props-a through @tbl-props-j).
+
+## Taxonomy of 60 Evaluation Properties Across Ten Groups (A--J) {#sec-60-properties}
+
+### Group A: Latency, Jitter, and Real-Time Determinism (`P01`--`P06`)
+
+| ID | Property | Operational Definition / Metric | Primary System Impact |
+|---|---|---|---|
+| `P01` | Median One-Way Latency ($p_{50}$) | Serialization + transport + deserialization end-to-end time | Baseline responsiveness across steady-state operation |
+| `P02` | Tail Latency ($p_{99} / p_{99.9}$) | High-percentile delay under queue/GC/scheduler load spikes | Triggers missed control watchdogs and cascading timeouts |
+| `P03` | Hard Worst-Case Latency Bound (WCRT / WCET) | Analytical upper bound on delivery latency (`PREEMPT_RT` / TSN) | Required for ASIL/SIL safety-certified vehicle loops [@Sha1990PriorityInheritance] |
+| `P04` | Timing Jitter ($\sigma_{\text{lat}}$) | Variance in sample inter-arrival period relative to nominal | Destabilizes digital PID derivative and Kalman filters |
+| `P05` | Priority Propagation / Lanes | Carrying message priority from sender thread to NIC/switch | Prevents telemetry bursts from delaying e-stop actuation |
+| `P06` | Scheduling & IRQ Predictability | User/kernel-space execution isolation (`SCHED_FIFO`, poll mode) | Controls OS preemption noise on embedded compute nodes |
+
+: Group A evaluation properties covering latency, tail jitter, and real-time determinism (`P01`--`P06`). {#tbl-props-a}
+
+### Group B: Throughput, Bandwidth, and Memory Footprint (`P07`--`P12`)
+
+| ID | Property | Operational Definition / Metric | Primary System Impact |
+|---|---|---|---|
+| `P07` | Peak Message Rate | Sustainable small-frame packets per second per core | Governs high-frequency IMU, encoder, and market-data feeds |
+| `P08` | Bulk Byte Throughput | Sustainable Gbps for cameras, LiDAR point clouds, logs | Determines whether 1080p/4K streams saturate NIC or CPU |
+| `P09` | Per-Message Wire Overhead | Fixed protocol framing + topic header bytes per packet | Critical below 127 B MTUs (802.15.4, CAN-FD, JANUS/DCCL) |
+| `P10` | Static Memory Pre-Allocation | Ability to eliminate `malloc()`/`new` on the critical path | Mandatory in MISRA C++ / DO-178C safety avionics |
+| `P11` | Edge Footprint (Flash / RAM) | Minimum MCU footprint (from `<16 KB` to `>50 MB` JVM/BEAM) | Separates STM32 firmware nodes from Linux compute clusters |
+| `P12` | Shared-Memory Zero-Copy | Transferring co-located payloads without kernel/user copies | Collapses 4K image transfer from milliseconds to microseconds |
+
+: Group B evaluation properties covering throughput, wire framing overhead, and memory footprint (`P07`--`P12`). {#tbl-props-b}
+
+### Group C: Delivery, Ordering, and State Semantics (`P13`--`P18`)
+
+| ID | Property | Operational Definition / Metric | Primary System Impact |
+|---|---|---|---|
+| `P13` | Delivery Guarantee Tier | At-most-once, at-least-once, or idempotent effectively-once | Balances stale-drop control freshness against job durability |
+| `P14` | Freshest-Sample Eviction | Circular overwrite (`KEEP_LAST(1)`) vs. FIFO backlog growth | Stops stale sensor samples from queuing behind stalls [@Dantam2012Ach] |
+| `P15` | Ordering Scope | Total order, causal (`HLC`), per-key/partition, or unordered | Ensures command sequences and partition replays stay valid |
+| `P16` | Persistence & Late-Joiner Replay | Ephemeral wire vs. `TRANSIENT_LOCAL` latch vs. multi-day commit log | Supports late-joining subscribers and offline ML backfill |
+| `P17` | Keyed Instance Multiplexing | Per-`@key` lifecycle/ownership tracking inside one topic | Tracks fleets or targets cleanly without topic explosion |
+| `P18` | Arbitration & Ownership | Multi-writer priority arbitration (`EXCLUSIVE` strength) | Enables glitchless redundant estimator/controller failover |
+
+: Group C evaluation properties covering delivery guarantees, causal ordering, and state semantics (`P13`--`P18`). {#tbl-props-c}
+
+### Group D: Discovery, Topology, and Scalability (`P19`--`P24`)
+
+| ID | Property | Operational Definition / Metric | Primary System Impact |
+|---|---|---|---|
+| `P19` | Brokered vs. Brokerless Topology | Central broker vs. decentralized peer mesh vs. routed edge | Dictates SPOF blast radius, setup simplicity, and hop count |
+| `P20` | Discovery Control Complexity | $O(N^2)$ peer exchange vs. $O(N)$ server/broker directory | Prevents startup control-plane storms above 50--100 nodes |
+| `P21` | Dynamic Late-Join / Hot-Swap | Adding or rebooting nodes mid-mission without restart | Vital in multi-robot operations and zero-downtime updates |
+| `P22` | Topic Filtering & Routing Expressiveness | Flat IDs, hierarchical wildcards (`+`/`#`), content SQL queries | Decouples complex perception graphs cleanly |
+| `P23` | Max Endpoint / Topic Fan-Out | Sustainable subscribers/topics before descriptor or CPU limits | Shapes global sensor buses and multi-tenant telemetry |
+| `P24` | Built-In Consensus / HA Clustering | Integrated Raft/ISR replication vs. external HA glue | Guarantees broker survival across split-brain or node loss |
+
+: Group D evaluation properties covering discovery complexity, routing expressiveness, and high-availability scaling (`P19`--`P24`). {#tbl-props-d}
+
+### Group E: Transport, Link Resilience, and Edge/WAN Traversal (`P25`--`P30`)
+
+| ID | Property | Operational Definition / Metric | Primary System Impact |
+|---|---|---|---|
+| `P25` | Underlying Transport Diversity | Shared memory, serial, CAN, L2 Ethernet, UDP, TCP, QUIC | Controls suitability across mixed onboard and cloud media |
+| `P26` | Lossy Wireless Tolerance | Behavior under burst drops without TCP head-of-line stalls | Crucial on 2.4/5 GHz Wi-Fi, tactical mesh, and cellular |
+| `P27` | Disruption / Blackout Buffering | Store-carry-forward persistence across hours of link absence | Mandatory for AUVs, orbital spacecraft, and rural rovers [@Burleigh2022BPv7] |
+| `P28` | NAT / Firewall Traversal | Outbound router/broker initiation vs. STUN/TURN/ICE mesh | Enables remote cellular fleet telemetry without open ports |
+| `P29` | Multi-Homed Failover | Seamless interface selection across Wi-Fi / 5G / Starlink | Keeps command loops alive across changing field radios |
+| `P30` | Energy / Radio Duty-Cycle Efficiency | Sleep proxy queues, compact wake windows, low TX airtime | Determines battery life from months to 10+ years |
+
+: Group E evaluation properties covering physical media diversity, blackout resilience, and WAN traversal (`P25`--`P30`). {#tbl-props-e}
+
+### Group F: Serialization, Typing, and Schema Evolution (`P31`--`P36`)
+
+| ID | Property | Operational Definition / Metric | Primary System Impact |
+|---|---|---|---|
+| `P31` | IDL / Strong Static Typing | Compile-time code generation (`IDL`, `.proto`, `.msg`, `.lcm`) | Catches interface mismatches before field deployment |
+| `P32` | Zero-Parse / In-Place Access | Reading wire buffers via direct pointer/vtable offsets | Avoids deserialize CPU burn on huge perception structs |
+| `P33` | Mixed-Version Schema Evolution | Safe field add/remove (`XTypes`, Protobuf tags, Avro) | Allows rolling firmware upgrades across heterogeneous fleets |
+| `P34` | Encoding Density (Bits vs. Bytes) | Bit-level packing (`DCCL`, `PER`) vs. word-aligned `CDR` | Unlocks 50 bps acoustic and 51 B LoRaWAN slots [@Schneider2015DCCL] |
+| `P35` | Fragmentation & Large-Payload Support | Transparent MTU segmentation (`DATA_FRAG`) vs. app chunking | Essential when 10 MB images traverse 1,500 B Ethernet MTUs |
+| `P36` | Self-Describing Runtime Schemas | Embedded metadata in messages/logs (MCAP, Avro, JSON) | Lets third-party tools inspect streams without static headers |
+
+: Group F evaluation properties covering serialization density, zero-parse layouts, and schema evolution (`P31`--`P36`). {#tbl-props-f}
+
+### Group G: Quality of Service, Flow Control, and Backpressure (`P37`--`P42`)
+
+| ID | Property | Operational Definition / Metric | Primary System Impact |
+|---|---|---|---|
+| `P37` | Declarative Per-Topic QoS Contracts | Fine-grained policies + `RxO` compatibility verification | Prevents mismatched writers/readers from failing silently [@OMGDDS14] |
+| `P38` | Credit / Pull Backpressure | Explicit consumer rate pacing (`basic.qos`, AMQP 1.0, offsets) | Stops slow ML/storage consumers from OOM-crashing workers |
+| `P39` | Producer Rate Throttling / Decimation | `TIME_BASED_FILTER` downsampling between mismatched consumers | Feeds 10 Hz GUIs from 200 Hz control topics cleanly |
+| `P40` | Liveness & Deadline Watchdogs | Protocol-level heartbeats alerting controllers on silent death | Lets actuators enter safe-stop modes within milliseconds |
+| `P41` | Sample Lifespan / TTL Expiration | Automatic purge of stale queued messages exceeding age bound | Ensures obsolete commands never actuate after reconnects |
+| `P42` | Dead-Letter Quarantine & Retry Policy | Automated DLX isolation, exponential backoff, poison-pill caps | Keeps malformed cloud jobs from blocking fleet pipelines |
+
+: Group G evaluation properties covering declarative QoS contracts, backpressure, and failure quarantine (`P37`--`P42`). {#tbl-props-g}
+
+### Group H: Security, Access Control, and Functional Safety (`P43`--`P48`)
+
+| ID | Property | Operational Definition / Metric | Primary System Impact |
+|---|---|---|---|
+| `P43` | Transport Confidentiality & Auth | Native TLS/DTLS 1.3, AEAD (`AES-GCM`), mutual X.509/PSK | Defends RF and shared LAN links against eavesdropping/spoofing |
+| `P44` | Fine-Grained Topic RBAC | Per-topic/subject/key read-write access policies (`SROS2`) | Implements least privilege across modular robot nodes |
+| `P45` | Security Latency & Key Rotation Burden | Handshake RTTs, packet expansion, offline cert revocation | Governs feasibility on sub-ms loops and constrained sensors |
+| `P46` | Functional Safety E2E Protection | App-level CRC, sequence counter, freshness timer (`ISO 26262`) | Detects silent memory/DMA corruption untouched by TLS MACs |
+| `P47` | Certification Pedigree | Commercially available DO-178C / ISO 26262 ASIL-D artifacts | Determines usability in certified aircraft, cobots, and cars |
+| `P48` | Formal Verification Coverage | Published TLA+ / SPIN specs for core state machines | Prevents rare split-brain and livelock bugs in field fleets [@Lamport2002TLA] |
+
+: Group H evaluation properties covering transport cryptography, topic access control, and functional safety (`P43`--`P48`). {#tbl-props-h}
+
+### Group I: Observability, Replay, and Operational Tooling (`P49`--`P54`)
+
+| ID | Property | Operational Definition / Metric | Primary System Impact |
+|---|---|---|---|
+| `P49` | Wire Protocol Dissectors | Mature Wireshark plugins (`RTPS`, `AMQP`, `MQTT`, `MAVLink`) | Accelerates field debugging of packet drops and QoS errors |
+| `P50` | Native Synchronized Recording / Replay | Standard capture tooling (`MCAP`/`rosbag2`, `lcm-logger`, Archive) | Enables bit-exact offline regression testing of perception |
+| `P51` | Distributed Trace Propagation | Support for W3C `traceparent` / OpenTelemetry metadata | Connects end-to-end latency bottlenecks across multi-tier hops |
+| `P52` | Metrics & Lag Introspection | Built-in consumer lag, dropped-deadline, and buffer counters | Exposes creeping starvation before hardware deadlines trip |
+| `P53` | Time-Sync Awareness | Hardware source timestamps (`INFO_TS`, PTP/gPTP alignment) | Aligns cross-sensor measurements accurately in post-processing |
+| `P54` | Fault-Injection & Bridge Ergonomics | Clean multi-protocol bridge ecosystem (`zenoh-bridge`, `netem`) | Simplifies staged testing and hybrid cloud-to-edge integration |
+
+: Group I evaluation properties covering wire dissectors, recording/replay, and distributed observability (`P49`--`P54`). {#tbl-props-i}
+
+### Group J: Ecosystem, Portability, Licensing, and Longevity (`P55`--`P60`)
+
+| ID | Property | Operational Definition / Metric | Primary System Impact |
+|---|---|---|---|
+| `P55` | Language Binding Breadth | First-class C, C++, Rust, Python, Go, Java, Ada support | Matches heterogeneous safety controllers and ML pipelines |
+| `P56` | OS & Bare-Metal Portability | Linux, QNX, VxWorks, Windows, Zephyr, FreeRTOS, bare-metal | Ensures middleware spans edge MCUs through cloud GPUs |
+| `P57` | Multi-Vendor Wire Interoperability | Formal wire standard (`DDSI-RTPS`, `AMQP`, `MQTT`, `CoAP`) | Prevents single-vendor lock-in across multi-supplier vehicles |
+| `P58` | Permissive Open-Source Licensing | Apache-2.0 / MIT / EPL-2.0 / BSD vs. proprietary vendor runtime | Dictates commercial distribution, BOM cost, and legal review |
+| `P59` | Standards Body & Governance Maturity | OMG, IETF, OASIS, IEEE, SAE, CNCF, Eclipse Foundation | Signals 15--30 year continuity for long-lived platforms |
+| `P60` | Community Talent & Learning Curve | Availability of trained engineers, books, simulators, and tooling | Controls team onboarding speed from prototype to fleet |
+
+: Group J evaluation properties covering language ecosystems, platform portability, standards governance, and longevity (`P55`--`P60`). {#tbl-props-j}
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Systems architecture](https://en.wikipedia.org/wiki/Systems_architecture), [Multiple-criteria decision analysis](https://en.wikipedia.org/wiki/Multiple-criteria_decision_analysis), [Software quality](https://en.wikipedia.org/wiki/Software_quality)
+- YouTube: [Geoffrey Messier — Computer Networks Lecture 28: Queueing Theory](https://www.youtube.com/watch?v=z611FLLR3_8)
+:::
+
+## Quantitative Operating Regimes and Discovery Scaling {#sec-quantitative-regimes}
+
+How do these sixty properties interact across physical hardware and radio regimes? @fig-latency-throughput visualizes illustrative steady-state p99 delivery latency versus sustainable message rate across the major protocol families studied in Chapters 4--10. Notice that the horizontal axis spans **nine orders of magnitude**---from $\sim 10\,\mu\text{s}$ shared-memory pointer transfers (`iceoryx2`, `Ach`) up to $\sim 1{,}200\,\text{s}$ interplanetary optical/RF propagation delays (`DTN BPv7`)---demonstrating why **no single protocol can optimize every point in latency-rate space**. Moving downward and rightward shifts optimization from cache-line lock freedom (`P01`, `P12`) toward frame density and blackout survival (`P27`, `P30`, `P34`).
+
+![Protocol operating regimes mapping illustrative one-way p99 delivery latency against sustainable message rate across shared memory, fieldbuses, real-time pub/sub, enterprise brokers, IoT meshes, and extreme links.](../figures/latency_throughput_map.png){#fig-latency-throughput}
+
+@fig-discovery-scaling isolates Property `P20` (*Discovery Control Complexity*) using an analytic model of startup endpoint metadata transfers for $E = 20$ endpoints per participant across cluster sizes $N \in [5, 200]$. Under full-mesh DDS Simple Endpoint Discovery Protocol (`SEDP`), pairwise reliable endpoint synchronization grows quadratically as $M(N) = N(N-1)E$, reaching $49{,}000$ control-plane records by $N = 50$ nodes and $447{,}000$ records by $N = 150$. Under a **sparse topic-matching** control plane---such as Fast DDS Discovery Server, RTI Cloud Discovery Service, or Eclipse Zenoh `zenohd` routers [@Corsaro2023Zenoh; @Macenski2022ROS2], where each endpoint registers once and receives only interest-matched subscriptions ($O(1)$ peers per endpoint on average)---startup control traffic remains linear at $M(N) = 2NE$ ($2{,}000$ records at $N = 50$ and $6{,}000$ records at $N = 150$) while preserving peer-to-peer or local shared-memory data paths.
+
+![Analytic control-plane scaling model comparing quadratic $O(N^2 E)$ SEDP pairwise endpoint synchronization against $O(NE)$ sparse-matching routed/server discovery for $E = 20$ endpoints per node.](../figures/discovery_scaling_overhead.png){#fig-discovery-scaling}
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Throughput](https://en.wikipedia.org/wiki/Throughput), [Scalability](https://en.wikipedia.org/wiki/Scalability), [Robotics](https://en.wikipedia.org/wiki/Robotics)
+- YouTube: [Aced (formerly Exponent) — Design a Distributed Message Queue - System Design Mock Interview](https://www.youtube.com/watch?v=ZwwYgiT9GH0)
+:::
+
+## Comparative Capability Matrix Across Core Protocols {#sec-capability-matrix}
+
+To bridge quantitative analysis and system-level selection, @fig-protocol-heatmap summarizes representative 1--5 engineering capability rubric scores for twelve foundational protocol stacks across Evaluation Groups A--J. Notice that Group H aggregates both cybersecurity (`P43`--`P45`) and functional safety (`P46`--`P48`): safety-certified fieldbuses such as `EtherCAT` (`FSoE`) and `CAN-FD` score `3` overall in Group H because native payload encryption and topic RBAC require upper-layer extensions (such as `SecOC` or IPsec gateways), whereas `OMG DDS` scores `5` by combining `DDS Security` PKI/RBAC with commercially certified `ASIL-D` profiles. Because a score of `1` in *Link & WAN Resilience* (`iceoryx2`, `EtherCAT`) simply reflects physics-bounded single-host or local L2 wiring rather than poor design, architects must weight Groups A--J explicitly according to their target system archetype (@tbl-weighting-heuristics)---the exact synthesis performed in Chapter 13.
+
+![Qualitative 1--5 engineering capability profile matrix across twelve canonical communication stacks and Evaluation Groups A--J.](../figures/protocol_profile_heatmap.png){#fig-protocol-heatmap}
+
+| Engineering Regime | Top-Weighted Property Groups | Acceptable Trade-Offs | Disqualifying Traps (`Verify First`) |
+|---|---|---|---|
+| **Sub-ms Joint / Motion Servo** | A (`P01`--`P06`), F (`P32`), H (`P46`--`P47`) | Low WAN resilience (`E`), limited schema evolution | Unbounded heap allocation, TCP/broker on critical path |
+| **Onboard Robot Perception & Planning** | B (`P12`), C (`P14`), G (`P37`, `P40`), I (`P50`) | LAN/host scope; dynamic schemas tolerated if bounded | FIFO backlog queuing stale camera/LiDAR frames |
+| **Fleet Edge-Cloud & Multi-Robot WAN** | D (`P20`), E (`P26`, `P28`--`P29`), H (`P43`--`P44`) | Millisecond--second WAN latency | Unbridged multicast SPDP across Wi-Fi/cellular NAT |
+| **Cloud Job Queues & Event Lakes** | C (`P13`, `P16`), D (`P24`), G (`P38`, `P42`), I (`P51`) | High p99 relative to hardware control (`A`), larger RAM | Missing idempotency, `visibility_timeout` < max job time |
+| **Power / Bandwidth-Starved Sensors** | B (`P09`, `P11`), E (`P27`, `P30`), F (`P34`) | High propagation delay (`P01`), small payload sizes | Verbose JSON/XML payloads or chatty TCP keepalives |
+
+: Mission-weighting heuristics linking Evaluation Groups A--J to operational failure modes across five system regimes. {#tbl-weighting-heuristics}
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Availability](https://en.wikipedia.org/wiki/Availability), [Systems engineering](https://en.wikipedia.org/wiki/Systems_engineering)
+- YouTube: [Scala in the City — Pawel Szulc - Formal verification applied (with TLA+)](https://www.youtube.com/watch?v=l9XZYI3jta0)
+:::

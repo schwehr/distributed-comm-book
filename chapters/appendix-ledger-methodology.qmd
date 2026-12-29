@@ -1,0 +1,34 @@
+# Construction Ledger and Adversarial Review Methodology {#sec-appendix-methodology}
+
+This monograph was constructed using an auditable, stage-gated **Specification-Driven Documentation (SDD)** workflow governed by `AGENTS.md` and recorded continuously in an append-only JSON Lines ledger (`LEDGER.md`).
+
+## Append-Only `LEDGER.md` Governance Protocol
+
+Every substantive prompt, taxonomic decision, architectural milestone, multi-model adversarial review finding report, revision pass, and Quarto build verification is recorded chronologically as an immutable single-line JSON object (`L0001` onward) inside `LEDGER.md` at the repository root. Automated validation rejects missing schema fields, non-monotonic IDs, duplicate BibTeX keys, placeholder model names, unquoted special-character Mermaid labels, raw Unicode emojis, tables exceeding 7 columns, missing per-section exploration callouts, or unresolved `[@key]` citations.
+
+## Multi-Model Adversarial Review Gates
+
+Rather than trusting single-pass generation, each construction stage undergoes independent read-only adversarial audit before any git commit is permitted:
+
+| Stage | Scope Covered | Review Gate Design | Key Quality Checks Enforced |
+|---|---|---|---|
+| **Stage 0** | `LEDGER.md`, `AGENTS.md` | Governance setup | Append-only JSONL schema & citation rules |
+| **Stage 1** | Preface (`index.qmd`), Quarto YAML, CI/CD | Dual-model parallel | GitHub Pages HTML+PDF CI workflow & 15-topic scope |
+| **Stage 2** | Part I (Chapters 1--2) | Dual-model parallel | Local IPC, L4 transports, FLP/CAP/PACELC, Vector Clocks |
+| **Stage 3** | Part II (Chapters 3--4) | Dual-model parallel | Early RPC/MOM history & CMU TCA/TCX/IPC/RTC/TCM/TDL |
+| **Stage 4** | Part III (Chapters 5--7) | Dual-model parallel | CORBA/NDDS, all 22 DDS QoS + RTPS ports, ROS 1/2 |
+| **Stage 5** | Part IV (Chapters 8--9) | Dual-model parallel | RabbitMQ/Celery/Kafka/NATS, LCM/Ach/MAVLink/EtherCAT/TSN |
+| **Stage 6** | Part V (Chapters 10--11) | Dual-model parallel | MQTT/CoAP/LoRaWAN/JANUS/DCCL/BPv7 & 15 expert topics |
+| **Stage 7** | Part VI (Chapters 12--14), Figures, Appendices | Dual-model parallel | 3 matplotlib figures, 60 properties (`P01`--`P60`), 12 Top-3 archetypes |
+| **Stage 8** | Whole-Book Holistic Audit | **Three distinct models** | Full technical accuracy, URL/DOI uniqueness, clean PDF/HTML |
+
+: Stage-gated construction and multi-model adversarial review progression across Stages 0--8. {#tbl-stage-gates}
+
+## Automated Build and Verification Pipeline
+
+Every stage and GitHub Pages release executes a deterministic dual-format publishing pipeline:
+
+1. **Static & Structural Linting (`python3 scripts/verify_book.py`)**: Validates strict JSONL `LEDGER.md` monotonicity, BibTeX key uniqueness and reference resolution, Mermaid quoting, compact table limits, Chapter 12 (`>= 50` properties), Chapter 13 (`>= 10` archetypes with `#1`/`#2`/`#3`), and per-section exploration links.
+2. **Quantitative Figure Generation (`python3 scripts/generate_figures.py`)**: Reproduces the deterministic 300 DPI `matplotlib` latency/throughput map, SEDP discovery scaling curves, and rubric heatmap stored in `figures/`.
+3. **HTML + LuaLaTeX PDF Rendering (`quarto render`)**: Compiles synchronized web HTML (`cosmo` theme + custom CSS) and book-grade LuaLaTeX PDF (`scrbook` with `xurl`, `booktabs`, `longtable`, and 300 DPI PNG figures/Mermaid renders).
+4. **Continuous GitHub Pages Deployment (`.github/workflows/publish.yml`)**: Automatically renders both HTML and downloadable PDF formats on pushes to `main` and publishes the `_book/` artifact cleanly to GitHub Pages.

@@ -32,7 +32,15 @@ book:
       chapters:
         - chapters/10-distributed-sensor-networks.qmd
         - chapters/11-crosscutting-expert-topics.qmd
+    - part: "Part VI: Evaluation Framework, System Archetypes, and Synthesis"
+      chapters:
+        - chapters/12-evaluation-properties.qmd
+        - chapters/13-system-types-and-top3.qmd
+        - chapters/14-synthesis-and-future.qmd
     - references.qmd
+  appendices:
+    - chapters/appendix-glossary.qmd
+    - chapters/appendix-ledger-methodology.qmd
 
 bibliography: references.bib
 link-citations: true

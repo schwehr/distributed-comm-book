@@ -1,0 +1,204 @@
+# Glossary of Acronyms and Protocol Terminology {#sec-glossary}
+
+This reference glossary consolidates key acronyms, wire primitives, and theoretical concepts introduced across Chapters 1--14.
+
+**6LoWPAN**
+: IPv6 over Low-Power Wireless Personal Area Networks (`RFC 4944`, `RFC 6282`). Compresses 40-byte IPv6 + 8-byte UDP headers (`IPHC` + `LOWPAN_NHC`) and fragments 1280-byte IPv6 packets across 127-byte `IEEE 802.15.4` frames.
+
+**`802.1AS-2020`**
+: Current IEEE TSN revision of `gPTP` adding multi-domain clock failover (`hot-standby`), Fine Timing Measurement (`802.11` wireless support), and Common Mean Link Delay Service (`CMLDS`).
+
+**`ACKNACK` / `HEARTBEAT` (`RTPS`)**
+: Core DDSI-RTPS reliability submessages. Writers announce available `HistoryCache` sequence numbers via `HEARTBEAT`; readers return cumulative acknowledgments plus selective missing-sequence NACK bitmaps via `ACKNACK`.
+
+**AFDX (`ARINC 664 Part 7`)**
+: Avionics Full-Duplex Switched Ethernet guaranteeing deterministic airborne bandwidth via per-Virtual-Link Bandwidth Allocation Gaps (`BAG`) and dual-redundant switch fabrics.
+
+**AMQP 0-9-1 vs. 1.0**
+: *Advanced Message Queuing Protocol*. Version 0-9-1 defines a central Exchange--Binding--Queue broker model (canonicalized by RabbitMQ); version 1.0 (`ISO/IEC 19464`) defines a broker-agnostic peer-to-peer link framing protocol.
+
+**`BAG` (Bandwidth Allocation Gap)**
+: Minimum inter-frame transmission interval (powers of 2 from `1 ms` to `128 ms`) policed per Virtual Link in AFDX avionics switches.
+
+**`BIBE` (Bundle-in-Bundle Encapsulation)**
+: CCSDS / IETF DTN mechanism encapsulating entire BPv7 bundles inside outer bundles to provide hop-by-hop custody acknowledgment or administrative tunneling across disruption boundaries.
+
+**`BPSec` (`RFC 9172`)**
+: Bundle Protocol Security specification providing block-level integrity (`BIB`) and confidentiality (`BCB`) for selectively authenticated/encrypted extensions inside DTN BPv7 bundles.
+
+**BPv6 / BPv7 (`RFC 5050` / `RFC 9171`)**
+: Delay-Tolerant Networking *Bundle Protocol*. BPv7 modernizes store-carry-forward bundles with CBOR encoding (`RFC 8949`) and external `BPSec` (`RFC 9172`) security while delegating custody reliability to convergence layers or extensions.
+
+**`BRS` (Bit Rate Switch, `CAN-FD`)**
+: Control bit in CAN-FD frames transitioning from the $\le 1\text{ Mbps}$ arbitration phase into the high-speed `2--8 Mbps` payload data phase.
+
+**CAN / CAN-FD / CANopen**
+: Differential 2-wire serial bus using non-destructive bitwise `CSMA/CR` priority arbitration (`ISO 11898`). CAN-FD expands frames from 8 to 64 bytes; CANopen (`CiA 301/402`) adds real-time `PDO` and service `SDO` profiles.
+
+**CAP / PACELC Theorems**
+: Distributed data theorems proving that under a network partition (`P`), systems trade Consistency (`C`) vs. Availability (`A`), and even without partitions (`E`), systems trade Latency (`L`) vs. Consistency (`C`).
+
+**CBOR (`RFC 8949`)**
+: Concise Binary Object Representation---compact binary JSON-model serialization standardized in CoAP, LwM2M, and DTN BPv7.
+
+**CDR / XCDR2**
+: *Common Data Representation* (introduced by CORBA GIOP; extended in OMG `DDS-XTypes` as XCDR2 with `@appendable`/`@mutable` evolution and 4-byte alignment caps).
+
+**CGR (Contact Graph Routing)**
+: DTN routing algorithm computing optimal store-carry-forward paths across time-varying future orbital or scheduled link contacts.
+
+**CoAP (`RFC 7252` / `RFC 7641`)**
+: *Constrained Application Protocol*---4-byte-header UDP RESTful protocol (`CON`/`NON`/`ACK`/`RST`) with server-push `Observe` subscriptions.
+
+**CORBA (`OMG`)**
+: *Common Object Request Broker Architecture* (1991+). Pioneered OMG IDL, GIOP/IIOP over TCP, and CDR marshalling for remote object method calls; Real-Time CORBA/TAO added priority-banded lanes.
+
+**DCCL (`MIT/WHOI`)**
+: *Dynamic Compact Control Language*---unaligned whole-bit bounded-integer schema compiler squeezing telemetry into 32-to-250-byte underwater acoustic modem frames.
+
+**DDS (`OMG`)**
+: *Data Distribution Service* (2004+). Brokerless Global Data Space with strongly typed keyed Topics, 22 QoS policies, and Request-vs.-Offered (`RxO`) matching derived from Stanford NDDS and Signaal SPLICE.
+
+**`DDS-XRCE` (eXtremely Resource Constrained Environments)**
+: OMG client-agent protocol enabling kilobyte-class microcontrollers (used by `micro-ROS` over UART/UDP/6LoWPAN) to participate in a DDS Global Data Space via a stateful Agent proxy.
+
+**DLX (Dead-Letter Exchange)**
+: Broker quarantine exchange capturing expired, rejected, or retry-exhausted messages in RabbitMQ without silently dropping failures.
+
+**DODAG (`RPL`, `RFC 6550`)**
+: Destination-Oriented Directed Acyclic Graph built by RPL over 6LoWPAN lossy wireless links toward a border router root (`6LBR`).
+
+**DTN (Delay-Tolerant Networking)**
+: Store-carry-forward overlay network architecture (`RFC 4838`, `BPv7`, `LTP`, `CGR`) tolerant of hours-long propagation delays and frequent link blackouts.
+
+**E2E Protection**
+: Functional-safety End-to-End validation adding CRCs, alive sequence counters, Data IDs, and timeout checks inside application payloads (`ISO 26262`).
+
+**`ESC` & `WKC` (`EtherCAT`)**
+: *EtherCAT SubDevice Controller* hardware ASIC modifying single passing Layer-2 Ethernet frames (`EtherType 0x88A4`) on the fly while incrementing a 16-bit *Working Counter (`WKC`)* for fault detection.
+
+**FLP Impossibility**
+: Fischer, Lynch, and Paterson (1985) theorem proving no deterministic asynchronous consensus protocol guarantees both safety and liveness if even one process can crash unannounced.
+
+**`FSoE` (FailSafe over EtherCAT, `IEC 61784-3-12`)**
+: Black-channel functional safety layer (`SIL 3`) carried inside standard cyclic EtherCAT `PDO` frames with sequential watchdogs, inverse data mirrors, and safety CRCs.
+
+**GIOP / IIOP**
+: CORBA's *General Inter-ORB Protocol* and its TCP/IP transport mapping (*Internet Inter-ORB Protocol*).
+
+**`gPTP` (`IEEE 802.1AS`)**
+: Generalized Precision Time Protocol---Layer-2 (`EtherType 0x88F7`) hardware-timestamped clock synchronization profile for IEEE TSN locking nodes to $<1\,\mu\text{s}$.
+
+**`HLC` (Hybrid Logical Clock)**
+: Timestamp pairing physical wall time with bounded logical counters ($0 \le l - pt \le \epsilon$) preserving Lamport causality across WAN systems.
+
+**`IDL` (Interface Definition Language)**
+: Language-neutral declarative schema defining wire structs, services, and `@key` fields across CORBA, DDS, and ROS 2.
+
+**`iceoryx` / `iceoryx2` (`Eclipse`)**
+: Zero-copy shared-memory IPC middleware passing immutable loaned chunk pointers across co-located processes (`RouDi` daemon in C++ `iceoryx`; decentralized lock-free Rust mailboxes in `iceoryx2`).
+
+**`IPT` (InterProcess Toolkit)**
+: CMU Navlab (Gowdy, 1996) C++ robotics messaging successor to `TCX` decoupling transport plugins (TCP, VxWorks/shared memory) from `TCX`-style format-string marshalling.
+
+**JANUS (`NATO STANAG 4748` / `ANEP-87`)**
+: Open international underwater acoustic discovery and signaling protocol (`9.44--13.6 kHz` FH-BFSK around `11.52 kHz`, 64-bit baseline).
+
+**JAUS (`SAE AS5669A` / `AS5710`)**
+: *Joint Architecture for Unmanned Systems* standardizing transport and modular service messages across defense ground/air robotics.
+
+**KRaft (Kafka Raft)**
+: Apache Kafka's native Raft metadata consensus protocol (replacing external ZooKeeper entirely in Kafka 4.0).
+
+**LCM (Lightweight Communications and Marshalling)**
+: MIT zero-broker UDP multicast robotics pub/sub library with XDR-like `.lcm` schemas and built-in `lcm-logger`/`lcm-spy`.
+
+**LoRaWAN (CSS / ADR / Class A--C)**
+: Sub-GHz Long-Range Wide-Area Network using Chirp Spread Spectrum (`SF7`--`SF12`) achieving >150 dB link budgets over kilometers at ultra-low power.
+
+**LTP (`RFC 5326`)**
+: *Licklider Transmission Protocol*---DTN convergence layer using connectionless `Red`/`Green` segments across long one-way space delays.
+
+**LwM2M (`OMA`)**
+: *Lightweight M2M* standardized IoT device management (`IPSO Smart Objects`) running atop CoAP + DTLS/OSCORE with FOTA and `Queue Mode`.
+
+**MAVLink (`v1` / `v2`)**
+: Compact drone telemetry/command wire protocol (`STX=0xFE`/`0xFD`, `CRC_EXTRA` schema check, trailing zero-trimming, optional 48-bit SHA-256 signing).
+
+**MCAP**
+: Multimodal container log format (default `rosbag2` storage format from ROS 2 Iron Irwini onward) bundling CDR/Protobuf/JSON messages with embedded schemas and chunk compression.
+
+**`ML-KEM` / `ML-DSA` (`NIST FIPS 203 / 204`)**
+: Post-quantum lattice key encapsulation (`FIPS 203`, replacing ECDH) and digital signatures (`FIPS 204`, replacing ECDSA) standardized by NIST in 2024 with significantly larger handshake keys, ciphertexts, and signatures (`768--4,627 B`).
+
+**MOOS-IvP**
+: Oxford/MIT marine autonomy architecture coupling a central `MOOSDB` state blackboard with Interval Programming (`IvP`) multi-objective optimization.
+
+**MQTT / MQTT-SN (`OASIS`)**
+: Lightweight slash-wildcard brokered pub/sub (`QoS 0/1/2`, `LWT`, `Topic Aliases`, `$share` groups); `MQTT-SN` extends it to UDP/`802.15.4` with `TopicId` and `ASLEEP` gateway buffering.
+
+**NDDS (Network Data Delivery Service)**
+: Stanford ARL (1994) real-time data-centric UDP pub/sub pioneer (`Sources`/`Sinks`, `strength`, `deadline`, `separation`) commercialized by RTI and standardized as OMG DDS.
+
+**NMEA 0183 / NMEA 2000**
+: Maritime vessel standards---RS-422 ASCII sentences (`0183`) vs. 250 kbps CAN 29-bit Parameter Group Number (`PGN`) buses (`2000`).
+
+**OPC UA (`IEC 62541`)**
+: Industrial automation semantic Information Model supporting both authenticated Client-Server RPC and `Part 14 PubSub` (`UADP`/TSN or MQTT).
+
+**`PREEMPT_RT`**
+: Real-time Linux kernel preemption patchset (merged into mainline Linux 6.12+) converting IRQs into `SCHED_FIFO` threads and spinlocks into sleepable RT-mutexes.
+
+**`QUIC` (`RFC 9000`)**
+: UDP-based multiplexed encrypted transport integrating TLS 1.3 natively with independent per-stream delivery that eliminates cross-stream TCP head-of-line blocking on lossy WAN links.
+
+**`RMW` / `rcl` (`ROS 2`)**
+: Layered ROS 2 architecture (`rcl` C core above `rmw` middleware abstraction) decoupling user nodes from Fast DDS, Cyclone DDS, RTI Connext, and `rmw_zenoh_cpp`.
+
+**RTC (CMU Real-Time Communications)**
+: Family of Carnegie Mellon/NREC/SEI real-time messaging frameworks (distinct from OMG Robot Technology Component and browser WebRTC).
+
+**RTPS (`DDSI-RTPS 2.5`)**
+: Standardized OMG wire protocol under DDS defining 20-byte headers, submessages (`DATA`, `HEARTBEAT`, `ACKNACK`, `GAP`), UDP ports, and `SPDP`/`SEDP` discovery.
+
+**`RxO` (Request vs. Offered)**
+: DDS matching invariant requiring offered `DataWriter` QoS to equal or exceed requested `DataReader` QoS before communication starts.
+
+**SOME/IP (`AUTOSAR`)**
+: Scalable service-Oriented MiddlewarE over IP---automotive Ethernet RPC/pub-sub protocol with multicast Service Discovery (`SOME/IP-SD`).
+
+**`SPDP` / `SEDP` (`RTPS`)**
+: DDS Simple Participant Discovery Protocol (UDP multicast/unicast announcement of DomainParticipants) followed by Simple Endpoint Discovery Protocol (exchanging typed `DataWriter`/`DataReader` QoS metadata).
+
+**`SROS2`**
+: ROS 2 enclave-scoped PKI security workflow generating X.509 certificates and S/MIME-signed `governance.p7s` / `permissions.p7s` policies for DDS Security.
+
+**`STUN` / `TURN` / `ICE`**
+: NAT-traversal triad discovering external reflexive `UDP` socket mappings (`STUN`, `RFC 8489`), falling back to media/packet relays (`TURN`, `RFC 8656`), and orchestrating connectivity candidate checks (`ICE`, `RFC 8445`).
+
+**SWIM**
+: Scalable Weakly-consistent Infection-style Process Group Membership---$O(1)$ per-node `ping`/`ping-req`/`suspect` failure detection with $O(\log N)$ epidemic gossip.
+
+**TCA / TCM / TCX / TDL (`CMU`)**
+: Foundational Carnegie Mellon University robotics architectures (`Task Control Architecture` -> `TCX` sockets -> `IPC` pub/sub + `TDL`/`TCM` task-tree execution).
+
+**Trickle (`RFC 6206`)**
+: Adaptive polite-gossip suppression timer $[I_{\min}, I_{\max}]$ balancing steady-state energy savings against rapid inconsistency propagation.
+
+**TSCH (`IEEE 802.15.4e`)**
+: Time-Slotted Channel Hopping---10 ms deterministic TDMA wireless mesh rotating across 15--16 channels to defeat industrial RF interference.
+
+**TSN (`IEEE 802.1`)**
+: Time-Sensitive Networking---switched Ethernet extensions (`802.1AS` gPTP sync, `802.1Qbv` TDMA gates, `802.1CB` seamless redundancy) for deterministic convergence.
+
+**`URLLC` (Ultra-Reliable Low-Latency Communication)**
+: 3GPP 5G/6G service class targeting sub-millisecond-to-few-millisecond radio scheduling latency and 99.999%+ reliability for industrial wireless control and vehicle coordination.
+
+**`XDR` (External Data Representation, `RFC 4506`)**
+: Sun Microsystems 4-byte-aligned big-endian binary serialization powering ONC RPC and Stanford `NDDS` (`.x`), and inspiring MIT `LCM`'s fixed-width big-endian framing.
+
+**Zenoh (`Eclipse`)**
+: Unified edge-to-cloud pub/sub, key-expression routing, and distributed storage protocol (`rmw_zenoh_cpp` Tier-1 RMW in ROS 2 Kilted Kaiju).
+
+**ZeroMQ / NNG**
+: Brokerless socket-pattern libraries (`PUB`/`SUB`, `DEALER`/`ROUTER`, `PUSH`/`PULL`) speaking incompatible wire protocols (`ZMTP` vs. NNG `SP`).
