@@ -1,0 +1,92 @@
+# History of Distributed Communications and Field Robotics {#sec-history}
+
+Modern robotics and cloud messaging frameworks did not emerge from a vacuum. They represent a forty-year convergence between two initially separate engineering communities: **enterprise and internetworking systems** (seeking reliable remote procedure calls, transactional message queues, and financial data buses) and **field robotics** (confronting physical motion, real-time control loops, heterogeneous onboard processors, and degraded wireless links). Tracing this co-evolution clarifies *why* today's protocols look the way they do.
+
+## Early Distributed Networking: From ARPANET and ONC RPC to Group Communication
+
+Packet-switched networking matured in the 1970s with Cerf and Kahn's internetworking architecture [@Cerf1974TCP], culminating in the January 1, 1983 ARPANET transition from the legacy Network Control Program (NCP) to TCP/IP under Jon Postel's transition plan [@Postel1981RFC801]. Once heterogeneous machines could exchange raw datagrams and byte streams, software engineers needed higher-level abstractions than raw socket `read()`/`write()` loops.
+
+In 1984, Birrell and Nelson at Xerox PARC published the seminal design of **Remote Procedure Call (RPC)** in the Cedar environment [@Birrell1984RPC], demonstrating that remote network calls could resemble local subroutine invocations through generated client and server stubs. Sun Microsystems quickly standardized **External Data Representation (XDR)** in RFC 1014 (1987; updated in STD 67 / RFC 4506) [@Sun1987XDR; @Eisler2006XDR] and **ONC RPC** (Open Network Computing RPC, originally Sun RPC) in RFC 1057 (1988; later updated in RFC 5531) [@Sun1988ONCRPC; @Thurlow2009ONCRPC]. XDR solved two subtle hardware incompatibilities across Motorola 680x0, VAX, SPARC, and x86 workstations: **endianness** (whether multi-byte integers store the most-significant or least-significant byte first) and **struct alignment** (compiler-inserted padding bytes between fields in memory). By defining a canonical big-endian, 4-byte-aligned wire encoding, XDR enabled Network File System (NFS) calls across dissimilar CPUs without manual byte-swapping.
+
+Yet synchronous 1-to-1 RPC struggled whenever multiple distributed replicas needed consistent state despite node crashes. Kenneth Birman and Thomas Joseph at Cornell University introduced **group communication** and **virtual synchrony** in the **Isis** toolkit [@Birman1987ISIS], ensuring that process groups observe membership changes and multicast messages in a mutually consistent logical order. Isis directly powered fault-tolerant air-traffic control and financial trading systems, proving that reliable multicast primitives could replace brittle point-to-point RPC meshes.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [ONC RPC](https://en.wikipedia.org/wiki/ONC_RPC), [External Data Representation](https://en.wikipedia.org/wiki/External_Data_Representation), [Reliable multicast](https://en.wikipedia.org/wiki/Reliable_multicast)
+- YouTube: [Computer History Museum — ARPANET History: Origins of the Internet (Larry Roberts)](https://www.youtube.com/watch?v=EXVXtIqXXw4)
+- YouTube: [Ian Pitchford (Connected History) — TCP/IP, 1981–1983: A Plan to Change the ARPANET's Protocol](https://www.youtube.com/watch?v=5pr_fz52tQc)
+:::
+
+## The Birth of Enterprise Publish-Subscribe and Message-Oriented Middleware
+
+During the late 1980s and 1990s, financial trading floors and enterprise IT faced a scaling crisis: hardcoding RPC endpoints between hundreds of market-data feeds and analytics workstations created fragile, quadratically growing $O(N^2)$ dependency webs. Two complementary schools of decoupled middleware emerged:
+
+1. **Data-Centric Event Buses (Subject-Based Pub/Sub)**: In 1985, David Gelernter's **Linda** demonstrated associative coordination via shared tuple spaces [@Gelernter1985Linda]. In 1993, Brian Oki, Manfred Pfluegl, Alex Siegel, and Dale Skeen at Teknekron (later **TIBCO**) published **"The Information Bus"** [@Oki1993InformationBus], introducing *subject-based addressing* over Ethernet/IP multicast. Any trading workstation could publish a quote onto a hierarchical subject (e.g., `NASDAQ.SUNW.QUOTE`) using *self-describing frames* (messages carrying field names and type tags alongside values), while subscribers filtered subjects dynamically without a central routing bottleneck. TIBCO's Information Bus transformed Wall Street and established the commercial template for anonymous, many-to-many publish-subscribe.
+2. **Store-and-Forward Message-Oriented Middleware (MOM)**: Where TIBCO optimized low-latency multicast dissemination, banking and enterprise workflows needed transactional persistence across crashes. IBM launched **MQSeries** (1993, later WebSphere MQ and **IBM MQ**), guaranteeing durable, queued point-to-point delivery across mainframes and UNIX servers. To prevent vendor lock-in, Sun Microsystems standardized the **Java Message Service (JMS)** API in 1998 (now Jakarta Messaging), codifying two durable abstractions—*Queues* (point-to-point competing consumers) and *Topics* (pub/sub)—that later inspired open wire standards such as **AMQP** and **RabbitMQ** (Chapter 8).
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Message-oriented middleware](https://en.wikipedia.org/wiki/Message-oriented_middleware), [IBM MQ](https://en.wikipedia.org/wiki/IBM_MQ), [Jakarta Messaging](https://en.wikipedia.org/wiki/Jakarta_Messaging)
+- YouTube: [Udacity (Software Architecture & Design) — Message Oriented Middleware](https://www.youtube.com/watch?v=v7pD7Ptb0b0)
+- YouTube: [Sean — Introduction to MQ, MOM, and Brokers (Message Oriented Middleware)](https://www.youtube.com/watch?v=5-0sv-sRmGw)
+:::
+
+## Field Robotics as a Communications Crucible
+
+While enterprise middleware matured inside air-conditioned server rooms, autonomous field robotics encountered radically harsher constraints. Early mobile robots such as SRI's **Shakey** (1966–1972) ran sense-plan-act pipelines over slow radio links to offboard mainframes—producing agonizing pauses between perception and motion. By the mid-1980s, three architectural movements forced robotics researchers to invent specialized distributed communication toolkits:
+
+1. **Reactive Subsumption (1986)**: Rodney Brooks at MIT proposed the **Subsumption Architecture** [@Brooks1986Subsumption], decomposing robot control into parallel asynchronous finite-state layers (e.g., *avoid obstacles* overriding *wander*) connected by simple wire signals rather than symbolic planners. Subsumption demonstrated low-latency reactivity but lacked structured multi-computer data sharing for high-level navigation.
+2. **Hierarchical Real-Time Control (NIST NASREM / RCS & NML)**: James Albus and colleagues at the National Institute of Standards and Technology (NIST) formalized the Real-Time Control System (**RCS** / **4D-RCS**) hierarchy [@Albus2002RCS4D], pairing sensory processing, world modeling, and behavior generation across nested time scales. Its communication layer, the **Neutral Message Language (NML)** [@Shackleford2000NML], unified shared-memory backplanes (such as the industrial **VMEbus** hardware bus), **non-queued** (single-slot overwrite-latest) buffers, **queued** mailboxes, and TCP/UDP sockets across heterogeneous UNIX and real-time operating system (RTOS) targets such as **VxWorks**.
+3. **Hybrid Three-Layer Architectures (3T)**: Throughout the 1990s, researchers converged on **three-layer (hybrid) architectures**—famously analyzed by Erann Gat [@Gat1998ThreeLayer] and implemented in NASA/TRACLabs' **3T** [@Bonasso1997ThreeTier]—combining a fast *reactive skill layer* (10–100 Hz closed-loop control), a *sequencing executive* (task state management and monitoring), and a slow *deliberative planner* (path planning, mission scheduling).
+
+Bridging a 100 Hz VxWorks motor controller, a 10 Hz C++ stereo-vision workstation, and a 0.1 Hz Lisp planner aboard an outdoor vehicle exposed every weakness of enterprise RPC and TCP brokers: mixed endianness, silent wireless drops, stale-command buffering, and **priority inversion** (where a low-priority task holding a shared lock delays a high-priority control loop). Out of this crucible emerged both the **Carnegie Mellon University (CMU) robotics middleware lineage** (@sec-cmu-lineage) and Stanford's **Network Data Delivery Service (NDDS)** (Chapter 5)—which ultimately birthed the OMG **DDS** standard.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Shakey the robot](https://en.wikipedia.org/wiki/Shakey_the_robot), [Subsumption architecture](https://en.wikipedia.org/wiki/Subsumption_architecture), [VxWorks](https://en.wikipedia.org/wiki/VxWorks)
+- YouTube: [Dr. Rico Picone (Saint Martin's Univ.) — Lecture 04.00: Robot Control Architectures](https://www.youtube.com/watch?v=x12EFvoV_Gw)
+- YouTube: [Dr. Rico Picone (Saint Martin's Univ.) — Lecture 04.02: Robot Reactive Control Architectures](https://www.youtube.com/watch?v=mZqagiVjBp4)
+:::
+
+## Evolutionary Lineage of Robotics and Distributed Messaging (1984–2026)
+
+@fig-lineage traces how foundational enterprise protocols, CMU's field robotics toolkits, Stanford's real-time control labs, and modern cloud-native ecosystems cross-pollinated into today's multi-tier communications stacks.
+
+```{mermaid}
+%%| label: fig-lineage
+%%| fig-cap: "Historical lineage of distributed communications protocols across enterprise messaging and field robotics."
+flowchart TD
+  RPC["RPC & XDR (1984-1988)<br/>Xerox PARC (Birrell & Nelson) / Sun ONC"] --> CORBA["OMG CORBA & GIOP/CDR (1991+)<br/>Real-Time CORBA / TAO"]
+  TIB["TIBCO Information Bus (1993)<br/>Subject-Based Pub/Sub"] --> DDS["OMG DDS & RTPS (2004+)<br/>Data-Centric Pub/Sub"]
+  NDDS["Stanford / RTI NDDS (1994)<br/>Brokerless UDP Pub/Sub"] --> DDS
+  TCA["CMU TCA (1988-1994)<br/>Reid Simmons"] --> TCX["CMU TCX (1993-1994)<br/>Christopher Fedor"]
+  TCA --> TCM["CMU TCM / TDL (1998)<br/>Simmons & Apfelbaum"]
+  TCX --> IPT["CMU IPT (1996)<br/>Jay Gowdy"]
+  TCX --> IPC["CMU IPC (1994-2001)<br/>Simmons / CARMEN"]
+  IPC -.-> BOSS["CMU Boss SimpleComms (2007)<br/>Tartan Racing TRUCS"]
+  IPT --> RTC["CMU NREC RTC (c. 1998)<br/>Jorgen Pedersen (SHM + RT)"]
+  RTPS_CMU["CMU SEI RT-Pub/Sub (1995)<br/>Rajkumar, Gagliardi, Sha"] --> DDS
+  IPC --> ROS1["ROS 1 TCPROS/UDPROS (2007-2010)<br/>Willow Garage"]
+  PS["Player/Stage & Switchyard (2000-2007)"] -.-> ROS1
+  DDS --> ROS2["ROS 2 RMW (2015-2026)<br/>DDS & rmw_zenoh"]
+  ROS1 --> ROS2
+  MOM["IBM MQ (1993) & JMS (1998)"] --> AMQP["AMQP (2006+) / RabbitMQ (2007+) & Celery (2009+)"]
+  TIB --> KAFKA["Kafka (2011) & NATS (2010+)"]
+  DDS --> ZENOH["Eclipse Zenoh (2017+)<br/>Edge-to-Cloud Pub/Sub/Query"]
+  ZENOH --> ROS2
+```
+
+| Era | Milestone System | Primary Origin | Core Abstraction & Transport | Enduring Architectural Contribution |
+|---|---|---|---|---|
+| 1984–1988 | Xerox / ONC RPC + XDR | Xerox PARC / Sun | Sync RPC over TCP/UDP; canonical binary XDR | Stub code generation and endian-safe wire serialization |
+| 1987–1993 | Isis & TIBCO Information Bus | Cornell / Teknekron | Virtual synchrony; subject-based multicast pub/sub | Anonymous many-to-many routing without hardcoded endpoints |
+| 1988–1994 | CMU TCA & TCX | CMU Robotics Inst. | Hierarchical task trees; TCP peer/central marshalling | Coupled execution monitoring + heterogeneous OS messaging |
+| 1994–1998 | Stanford NDDS & CMU NREC RTC | Stanford ARL / CMU NREC | Brokerless UDP pub/sub; TCP + shared memory | Data-centric QoS deadlines (`NDDS`) and SHM fast paths (`RTC`) |
+| 1995–2001 | CMU SEI RT-PS, IPC & TDL/TCM | CMU SEI / RI | Schedulable RT pub/sub; `central` broker; C++ TDL | Real-time priority analyzability and declarative task trees |
+| 2004–2012 | OMG DDS, RabbitMQ, Celery, Kafka | OMG / Rabbit Tech. / Open-Source / LinkedIn | Peer RTPS/UDP (22 QoS policies); AMQP brokers; commit logs | Standardized real-time pub/sub vs. durable work/log queues |
+| 2015–2026 | ROS 2, Zenoh, iceoryx | Open Robotics / ZettaScale / Bosch | ROS Middleware (`rmw`) abstraction over DDS, Zenoh, & SHM | Pluggable transport unifying microcontrollers (MCUs), SHM, LAN, and WAN |
+
+: Chronological synthesis of major eras in distributed communications protocols. {#tbl-history-eras}
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [DARPA Grand Challenge](https://en.wikipedia.org/wiki/DARPA_Grand_Challenge), [Robot Operating System](https://en.wikipedia.org/wiki/Robot_Operating_System), [Real-time computing](https://en.wikipedia.org/wiki/Real-time_computing)
+- YouTube: [Auto Agentic AI — 2004–2005 DARPA Grand Challenge: The Race That Changed Everything](https://www.youtube.com/watch?v=GvqymXcELDI)
+- YouTube: [Neurobo Lab — From ROS 1 to ROS 2 (Complete Guide for Beginners)](https://www.youtube.com/watch?v=NvFDFmKpelk)
+:::

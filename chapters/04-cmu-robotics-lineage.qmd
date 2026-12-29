@@ -1,0 +1,150 @@
+# The Carnegie Mellon Field Robotics Middleware Lineage {#sec-cmu-lineage}
+
+No single institution contributed more to the early practical engineering of distributed robot communications than **Carnegie Mellon University's Robotics Institute (RI)** and its applied commercialization arm, the **National Robotics Engineering Center (NREC)**. Between 1988 and 2008, CMU researchers built walking planetary prototypes (*Ambler*), volcanic crater explorers (*Dante* and *Dante II*), indoor mail couriers (*Xavier*), autonomous vans (*Navlab*), and DARPA Grand and Urban Challenge vehicles (*Sandstorm*, *H1ghlander*, and *Boss*). Each generation exposed concrete protocol bottlenecks that forced CMU engineers to iterate through an extraordinary sequence of middleware systems: **TCA**, **TCX**, **IPT**, **IPC**, **NREC RTC**, **SEI Real-Time Publisher/Subscriber**, and **TCM/TDL**.
+
+## CMU Task Control Architecture (TCA)
+
+Developed by Reid Simmons beginning in 1988 [@Lin1989TCA; @Simmons1992CoPE] and synthesized in his landmark 1994 journal paper *"Structured Control for Autonomous Robots"* [@Simmons1994TCA], the **Task Control Architecture (TCA)** tackled a fundamental dilemma: how to coordinate multiple distributed, asynchronous processes—reactive leg controllers, perception pipelines, and deliberative planners—inside a single autonomous robot without sacrificing responsiveness or error recovery.
+
+Unlike pure message-passing libraries, TCA deliberately fused **distributed communication** with **hierarchical task execution**:
+
+- **Centralized Message Server (`central`)**: Independent C/Lisp modules connected over TCP/IP sockets to a central coordinator process (`central`) rather than wiring direct peer-to-peer sockets. Every message was logged, timestamped, and optionally *wiretapped* for debugging and visualization.
+- **Hierarchical Task Trees**: Rather than flat pub/sub topics, TCA organized robot behavior into explicit runtime **task trees** composed of six message classes grouped into four functional roles [@Simmons1994TCA]:
+  1. **Inform / Query**: Non-actionable data distribution (`Inform`) and synchronous/asynchronous request-reply (`Query`).
+  2. **Goal**: Deliberative subgoals posted by planners that can be decomposed asynchronously into child goals.
+  3. **Command**: Leaf-level actions dispatched to hardware controllers.
+  4. **Monitor and Exception**: Condition monitors (`Monitor`, polling or event-driven) that suspend, retry, or trigger recovery subtrees (`Exception`) when physical execution diverges from expectations.
+- **Temporal & Resource Constraints**: Planners could attach explicit ordering constraints (e.g., *execute leg lift only after terrain map completion*) enforced centrally by `central` without embedding fragile synchronization code inside perception modules.
+
+TCA proved its mettle aboard **Ambler**, CMU's massive 2,500 kg six-legged planetary rover prototype, coordinating leg gait planning, laser terrain perception, and walking control across multiple networked workstations and real-time VxWorks processors [@Simmons1994TCA]. However, coupling general-purpose messaging with task-tree scheduling inside a single `central` process created an architectural bottleneck: robots that did *not* want TCA's task-tree semantics still paid for its centralized routing and scheduling overhead.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Robotics Institute](https://en.wikipedia.org/wiki/Robotics_Institute), [Red Whittaker](https://en.wikipedia.org/wiki/Red_Whittaker), [Mobile robot](https://en.wikipedia.org/wiki/Mobile_robot)
+- YouTube: [CMU Robotics Institute — IMP (Intelligent Mobile Platform): 1985 Robotics History](https://www.youtube.com/watch?v=hDeJdnNohOY)
+- YouTube: [Rose-Hulman Institute of Technology — ECE425 Lecture 5-1: Hybrid Deliberative/Reactive Paradigm](https://www.youtube.com/watch?v=dnidauuaWYU)
+:::
+
+## CMU Task Communications (TCX) and InterProcess Toolkit (IPT)
+
+To eliminate the overhead of TCA's task trees for teams needing only clean inter-process messaging, Christopher Fedor extracted and redesigned TCA's transport and marshalling substrate into **TCX** (documented in Fedor's 1994 manual *"TCX: An Interprocess Communication System for Building Robotic Architectures"* [@Fedor1994TCX], often expanded in robotics literature as *Task Control Communications* or *Task Communications*).
+
+TCX introduced three pivotal architectural shifts over TCA:
+
+1. **Decentralized Peer-to-Peer Data Path with Central Naming (`tcxServer`)**: Modules registered with a lightweight name server (`tcxServer`), but once endpoints resolved each other, **TCX established direct peer-to-peer TCP/IP sockets** between sender and receiver—removing `central` from the high-bandwidth data path.
+2. **Format-String Data Marshalling**: Instead of requiring external Interface Definition Language (IDL) compilers like Sun `rpcgen`, TCX allowed C programmers to describe arbitrary nested `struct`s, pointers, fixed-length arrays (`"{int, double, [float:3]}"`), and variable-length arrays referencing a count field (`"{int, <float:1>}"`) using concise format strings. TCX automatically handled endianness conversion (byte-order differences between little-endian and big-endian CPUs) and struct alignment (memory padding differences) across SunOS, SGI IRIX, Linux, and VxWorks boards.
+3. **Flexible Messaging Primitives**: TCX supported asynchronous `send`, blocking `query`/`reply`, and subscription-like `auto-update` (where a module periodically or on-change pushed updates to registered listeners).
+
+TCX powered iconic CMU field robots including the tethered volcanic explorer **Dante II** (Mount Spurr, Alaska, 1994), the indoor mail-delivery robot **Xavier**, and early **Navlab** systems. Building directly on TCX's lessons, Jay Gowdy published the **InterProcess Toolkit (IPT)** in March 1996 (`CMU-RI-TR-96-07`) [@Gowdy1996IPT; @Gowdy2000Comparison]. Written in C++ for Navlab autonomous driving, IPT introduced a top-level `IPCommunicator` abstraction along with `IPMessage` and `IPConnection` objects, supporting both peer-to-peer message passing and anonymous publish-subscribe across pluggable transports (including shared-memory options alongside TCP) and cleaner multi-threaded dispatch.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Navlab](https://en.wikipedia.org/wiki/Navlab), [Transmission Control Protocol](https://en.wikipedia.org/wiki/Transmission_Control_Protocol), [Inter-process communication](https://en.wikipedia.org/wiki/Inter-process_communication)
+- YouTube: [Push-Button Tomorrow — Eight Robot Legs Inside an Alaskan Volcano (Dante II)](https://www.youtube.com/watch?v=Spe9jivtwZA)
+- YouTube: [CMU Robotics Institute — NavLab 1984–1994 Archival Footage](https://www.youtube.com/watch?v=5-acCtyKf7E)
+:::
+
+## CMU Inter-Process Communication (IPC)
+
+While TCX moved data peer-to-peer, operating multi-module research vehicles revealed a persistent practical headache: managing dozens of direct TCP connections during dynamic process restarts, logging, and anonymous publish-subscribe fan-out. Beginning in 1994—initially motivated by NASA's **Deep Space One** autonomy architecture and refined through the 2001 *Inter-Process Communication: A Reference Manual* with Dale James [@Simmons2001IPC]—Reid Simmons created **CMU IPC**.
+
+CMU IPC combined the clean messaging semantics of TCX with an evolved, topic-centric **central message server (`central`)**:
+
+- **Anonymous Publish-Subscribe + Query/Response**: Rather than addressing named modules (`send("planner", ...)` as in TCX), producers published named messages (`IPC_publishData("laser_scan", &scan)`) to `central`, which forwarded copies to every subscribed module (`IPC_subscribeData(...)`). Synchronous and asynchronous query-response and broadcast were supported uniformly.
+- **Expressive Runtime Format Grammar**: IPC refined TCX's format-string marshalling into a compact, cross-language type system supporting C, C++, Java, and Lisp. A developer defined a nested sensor structure directly in code without running a code generator:
+
+```c
+/* Defining a nested laser scan message in CMU IPC */
+#define LASER_FORMAT "{ double, int, <float: 2> }"
+typedef struct {
+  double timestamp;
+  int num_ranges;
+  float *ranges;   /* variable-length array whose length is field #2 */
+} laser_scan_t;
+
+IPC_defineMsg("laser_scan", IPC_VARIABLE_LENGTH, LASER_FORMAT);
+IPC_publishData("laser_scan", &scan);
+```
+
+- **Introspection and Deterministic Logging**: Because `central` saw every topic, tools could inspect live message rates, record binary logs, and replay missions without modifying robot code.
+
+CMU IPC became one of the most widely deployed academic robotics middlewares of the 2000s. It served as the messaging backbone of the **Carnegie Mellon Navigation Toolkit (CARMEN)** [@Montemerlo2003CARMEN]—used on hundreds of mobile robots worldwide—and inspired the event-bus IPC infrastructure (`SimpleComms`, built using `boost::serialization` over TCP, UDP, and UNIX sockets in the TRUCS architecture) aboard CMU's DARPA Urban Challenge champion **Boss** [@McNaughton2008BossInfra; @Urmson2008Boss]. Yet IPC's centralized TCP hub also revealed two structural limits that later motivated DDS and ROS 2: (1) all traffic traversed `central` (doubling localhost/LAN bandwidth and adding a single point of failure), and (2) TCP sockets still suffered head-of-line blocking over degraded wireless links.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Deep Space 1](https://en.wikipedia.org/wiki/Deep_Space_1), [Publish–subscribe pattern](https://en.wikipedia.org/wiki/Publish%E2%80%93subscribe_pattern), [Marshalling (computer science)](https://en.wikipedia.org/wiki/Marshalling_(computer_science))
+- YouTube: [CMU Robotics Institute — History of Self-Driving Cars (NavLab Blackboard & Sensor Fusion)](https://www.youtube.com/watch?v=ntIczNQKfjQ)
+- YouTube: [CMU Robotics Institute — Chris Urmson (2007): Tartan Racing and the DARPA Urban Challenge](https://www.youtube.com/watch?v=PwyE-0rEtCw)
+:::
+
+## CMU Real-Time Communications (RTC) and Real-Time Publisher/Subscriber
+
+Within CMU's ecosystem, two distinct but closely allied innovations addressed the hardest limitation of TCX and IPC: **deterministic real-time performance** and **zero-copy local speed**.
+
+First, at CMU's **National Robotics Engineering Center (NREC)** (originally the *National Robotics Engineering Consortium*) in the late 1990s (c. 1997–1998), **Jorgen Pedersen** developed **NREC Real-Time Communications (RTC)** by extending Jay Gowdy's **IPT** architecture [@Gowdy2000Comparison]. Although Pedersen never published a standalone peer-reviewed journal specification for NREC RTC, its design and comparative trade-offs are documented in Jay Gowdy's 2000 CMU comparative technical report (`CMU-RI-TR-00-16`) [@Gowdy2000Comparison], and it served commercial field robots, NASA rover prototypes, and Chris Leger's **Darwin2K** evolutionary robot synthesis environment [@Leger2000Darwin2K]. NREC RTC retained IPT's lightweight C/C++ ethos and central name-registry pattern while adding three real-time extensions:
+
+1. **Compact Binary Framing**: Transparently resolved byte-ordering and struct alignment across mixed CPUs without the heavyweight footprint of a CORBA **Object Request Broker (ORB)**.
+2. **Native Shared-Memory Transport**: Automatically bypassed TCP/IP loopback copies when communicating processes resided on the same physical host, slashing intra-robot latency for high-rate actuator and sensor loops.
+3. **Deterministic Real-Time Dispatch**: Integrated cleanly with RTOS scheduling and priority-aware dispatch so critical control frames were not stalled behind bulk diagnostics.
+
+Second, in parallel at CMU's **Software Engineering Institute (SEI)** and Department of Electrical and Computer Engineering, **Ragunathan (Raj) Rajkumar, Michael Gagliardi, and Lui Sha** published a landmark 1995 *IEEE RTAS* paper: *"The Real-Time Publisher/Subscriber Inter-Process Communication Model for Distributed Real-Time Systems: Design and Implementation"* [@Rajkumar1995RTPS]. Prior to this work, anonymous pub/sub was viewed as incompatible with hard real-time scheduling because dynamic subscriptions obscured which threads depended on which messages, risking **priority inversion** (where a high-priority control thread is blocked waiting on a resource held by a low-priority thread preempted by medium-priority work). Rajkumar, Gagliardi, and Sha solved this by introducing logical **distribution tags** (topic identifiers carrying priority and real-time delivery attributes), per-node **IPC daemons** with dedicated update-manager threads, **POSIX message queues** for local delivery, **UDP/IP sockets** for network dissemination, and explicit **queueing vs. replacement** buffer modes. Fixed-priority preemptive scheduling combined with **priority-inheritance** (temporarily elevating a lock-holder's priority to match the highest blocked waiter) and priority-ceiling protocols protected internal daemon queues and shared resources—proving that anonymous pub/sub could preserve end-to-end real-time schedulability. Their architecture directly foreshadowed OMG DDS QoS policies such as `DEADLINE`, `LATENCY_BUDGET`, and `TRANSPORT_PRIORITY` (Chapter 6).
+
+::: {.callout-important title="Terminology Disambiguation: Which 'RTC'?"}
+In robotics and communications literature, the acronym **RTC** refers to three unrelated systems that must not be confused:
+
+1. **CMU NREC RTC (c. 1997–1998)**: Jorgen Pedersen's C/C++ real-time IPC and shared-memory middleware at CMU NREC [@Gowdy2000Comparison].
+2. **OMG RTC / OpenRTM-aist (2005+)**: The Object Management Group's *Robot Technology Component* standard developed by AIST in Japan [@Ando2005OpenRTM], built largely atop CORBA rather than CMU's C/C++ RTC library.
+3. **WebRTC (2011+)**: W3C/IETF *Web Real-Time Communication* for browser peer-to-peer audio/video/data channels (used today for remote robot teleoperation, Chapter 13).
+:::
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [National Robotics Engineering Center](https://en.wikipedia.org/wiki/National_Robotics_Engineering_Center), [Real-time operating system](https://en.wikipedia.org/wiki/Real-time_operating_system), [Shared memory](https://en.wikipedia.org/wiki/Shared_memory)
+- YouTube: [Dr. Ravi Suppiah (Ravi's Tech Lab) — Learn Real-Time Operating Systems (RTOS) on ARM Microcontrollers](https://www.youtube.com/watch?v=FSmisRk7Neg)
+:::
+
+## CMU Task Control Management (TCM) and Task Description Language (TDL)
+
+After TCX and IPC cleanly separated *raw message transport* from TCA's centralized server, Reid Simmons and David Apfelbaum revisited the *task-coordination half* of TCA. In 1998 at IEEE/RSJ IROS, they introduced **TDL (Task Description Language)** and **TCM (Task Control Management)** [@Simmons1998TDL]:
+
+- **TCM (Task Control Management)**: A domain-independent, platform-independent C++ library implementing TCA's core task-tree state machine—managing hierarchical task decomposition, parent-child synchronization constraints, resource locks, polling/event monitors, and exception propagation—without forcing a centralized message router.
+- **TDL (Task Description Language)**: A clean syntactic superset of C++ translated by the `tdl` source-to-source compiler into standard C++ calls against the TCM library, commonly layered atop **CMU IPC** for multi-process execution across distributed robot nodes.
+
+```cpp
+/* Idiomatic TDL syntax illustrating task handles, constraints, monitors, and exceptions */
+Goal navigateTo(double x, double y) exception handler handleBlockedPath() {
+  spawn checkBattery();
+  spawn planPath(x, y) with sequential execution previous;
+  spawn followPath() with wait;
+  spawn obstacleMonitor() with terminate at followPath completed;
+}
+
+Exception Handler handleBlockedPath() handles BlockedException {
+  spawn replanAroundObstacle();
+}
+```
+
+By decoupling *task semantics* (TCM/TDL) from *wire messaging* (IPC), CMU enabled NASA/JPL rovers and autonomous vehicles to express complex concurrent behaviors declaratively—a direct intellectual ancestor of modern **Behavior Trees** (such as `BehaviorTree.CPP` in ROS 2 Nav2) and **ROS 2 Actions** (long-running preemptible goals with feedback).
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Behavior tree (artificial intelligence, robotics and control)](https://en.wikipedia.org/wiki/Behavior_tree_(artificial_intelligence,_robotics_and_control)), [Finite-state machine](https://en.wikipedia.org/wiki/Finite-state_machine), [Task parallelism](https://en.wikipedia.org/wiki/Task_parallelism)
+- YouTube: [Prof. Petter Ögren (KTH) — 5 Minute Behavior Tree Tutorial](https://www.youtube.com/watch?v=KeShMInMjro)
+- YouTube: [The Construct (Alberto Ezquerro) — Behavior Trees for ROS 2 (Open Class #162)](https://www.youtube.com/watch?v=KO4S0Lsba6I)
+:::
+
+## Comparative Synthesis of the CMU Middleware Family
+
+@tbl-cmu-synthesis summarizes the architectural trade-offs across the entire CMU robotics communications family. Notice the clear historical arc: moving from monolithic task-plus-messaging coupling (`TCA`), to decoupled peer-to-peer sockets (`TCX`/`IPT`), to brokered multi-language pub/sub (`IPC`), to shared-memory and formal real-time determinism (`NREC RTC` and `SEI RT-PS`), and finally to clean separation of task-tree execution (`TCM`/`TDL`) over pluggable IPC.
+
+| System | Lead Authors & Era | Topology & Transport | Serialization / Typing | Real-Time & SHM Support | Notable Deployments |
+|---|---|---|---|---|---|
+| **TCA** [@Simmons1994TCA] | Simmons (1988–1994) | Centralized (`central`) over TCP/IP | C/Lisp format descriptors | Soft RT via VxWorks; no native SHM | Ambler planetary rover |
+| **TCX** [@Fedor1994TCX] | Fedor (1993–1994) | `tcxServer` naming + P2P TCP | C format strings (`[T:n]`, `<T:idx>`) | Cross-OS VxWorks/UNIX; no native SHM | Dante II, Xavier, Navlab |
+| **IPT** [@Gowdy1996IPT] | Gowdy (1996) | C++ P2P TCP + pluggable transports | C++ `IPMessage` + format strings | Multi-transport hooks (incl. SHM) | Navlab autonomous vans |
+| **IPC** [@Simmons2001IPC] | Simmons & James (1994–2001) | Central broker (`central`) over TCP | Cross-lang format grammar (`<T:n>`) | Soft RT; central hop penalty | Deep Space 1 heritage, CARMEN (inspired Boss `SimpleComms`) |
+| **NREC RTC** [@Gowdy2000Comparison] | Pedersen (c. 1997–1998) | Registry naming + TCP & SHM (ext. IPT) | Compact C/C++ binary alignment | **Native SHM** + RT determinism | NREC field robots, Darwin2K [@Leger2000Darwin2K] |
+| **SEI RT-PS** [@Rajkumar1995RTPS] | Rajkumar, Gagliardi, Sha (1995) | Distribution tags + per-node IPC daemon (POSIX MQ / UDP) | C++ typed messages | **Hard RT schedulability** + Priority Inheritance (PI) | Real-time control prototypes; influenced DDS |
+| **TCM / TDL** [@Simmons1998TDL] | Simmons & Apfelbaum (1998) | Task library layered over IPC | C++ extension compiled to TCM | Monitor/exception timing bounds | Autonomous rovers & multi-robot tasks |
+
+: Comparative architectural summary of the Carnegie Mellon University robotics communications family (`SHM` = Shared Memory, `RT` = Real-Time). {#tbl-cmu-synthesis}
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Self-driving car](https://en.wikipedia.org/wiki/Self-driving_car), [DARPA Grand Challenge (2007)](https://en.wikipedia.org/wiki/DARPA_Grand_Challenge_%282007%29), [Autonomous robot](https://en.wikipedia.org/wiki/Autonomous_robot)
+- YouTube: [Carnegie Mellon University Libraries — The Beginning of NavLab—2: Early Days of Autonomous Vehicles at CMU](https://www.youtube.com/watch?v=pzn0rVaT2DM)
+:::
