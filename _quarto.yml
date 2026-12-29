@@ -40,7 +40,6 @@ book:
     - references.qmd
   appendices:
     - chapters/appendix-glossary.qmd
-    - chapters/appendix-ledger-methodology.qmd
 
 bibliography: references.bib
 link-citations: true

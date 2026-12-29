@@ -7,7 +7,7 @@ An academic monograph and engineering reference on distributed networking, publi
 - `_quarto.yml` — Quarto book configuration supporting both HTML and LuaLaTeX PDF builds (`output-file: Distributed-Communications-Protocols`, `downloads: [pdf]`).
 - `.github/workflows/publish.yml` — GitHub Actions workflow (`build` and `deploy` jobs) that verifies the book, renders HTML and PDF outputs, uploads the PDF artifact, and deploys `_book/` to GitHub Pages.
 - `index.qmd` & `references.qmd` — Book preface, pedagogical roadmap, 15-topic scope analysis, and bibliography section.
-- `chapters/` — Complete 14-chapter monograph plus Glossary (`appendix-glossary.qmd`) and Methodology (`appendix-ledger-methodology.qmd`) appendices.
+- `chapters/` — Complete 14-chapter monograph plus Glossary appendix (`appendix-glossary.qmd`).
 - `figures/` & `scripts/generate_figures.py` — Publication-grade 300 DPI matplotlib quantitative plots (latency/throughput map, SEDP discovery scaling, protocol capability heatmap).
 - `references.bib` — Verified primary BibTeX citations (`127` entries).
 - `preamble.tex` & `styles.css` — LuaLaTeX PDF and HTML styling configurations.
