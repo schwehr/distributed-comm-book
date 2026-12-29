@@ -1,0 +1,22 @@
+/* Academic monograph styling for HTML output */
+body {
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+.quarto-title-meta-heading {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.78rem;
+}
+
+table {
+  font-size: 0.92rem;
+}
+
+.callout-note {
+  border-left-color: #2b5b84;
+}
+
+pre code {
+  font-size: 0.86rem;
+}

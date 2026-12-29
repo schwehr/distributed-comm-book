@@ -1,0 +1,75 @@
+# Preface {.unnumbered}
+
+Modern engineered systems rarely execute inside a single memory address space. Whether coordinating thruster allocations across an autonomous underwater vehicle, distributing high-rate LiDAR point clouds inside an autonomous truck, or orchestrating millions of asynchronous jobs across cloud worker fleets, independent software components must exchange structured state across unreliable, bandwidth-limited, and latency-sensitive channels. Choosing—or designing—the wrong communications protocol creates systemic failure modes that no amount of algorithmic sophistication at the application layer can repair: unbounded queueing latency, head-of-line blocking, silent message loss, discovery saturation over wireless links, and unbounded priority inversion in control loops [@Saltzer1984EndToEnd; @Eugster2003ManyFaces].
+
+This monograph provides a rigorous, beginner-to-expert treatise on **distributed communications protocols** spanning general distributed networking, publish-subscribe (pub/sub) middleware, asynchronous work queues, real-time field robotics architectures, and constrained sensor networks. Rather than treating middleware families in isolation, this work traces their historical co-evolution—showing how challenges first confronted on planetary rovers, autonomous land vehicles, and underwater robots at institutions such as Carnegie Mellon University (CMU) and Stanford University directly shaped modern industrial standards including the Object Management Group (OMG) Data Distribution Service (DDS) and the Robot Operating System 2 (ROS 2) [@Simmons1994TCA; @PardoCastellote1994NDDS; @Macenski2022ROS2].
+
+::: {.callout-tip title="How to Read This Book (Starting From Zero)"}
+No prior background in networking, operating systems, or distributed systems is assumed. Five core intuitions anchor the entire book:
+
+- **Process**: A running program with its own private memory. Separate processes—whether on the same computer or across a radio link—must explicitly pass messages to coordinate.
+- **Latency vs. Throughput**: *Latency* is how long a single message takes to arrive (e.g., microseconds inside a robot vs. seconds to a spacecraft); *throughput* is how many bytes per second the channel can carry.
+- **Request-Reply vs. Publish-Subscribe**: In *request-reply* (such as Remote Procedure Calls), a client asks a specific server and waits; in *publish-subscribe*, data producers (*publishers*) label messages by *topic* without knowing who receives them (*subscribers*).
+- **Broker vs. Brokerless**: A *broker* is a central message router/server (great for durable queuing and routing); *brokerless* protocols connect peers directly (avoiding single points of failure and extra network hops).
+- **Quality of Service (QoS)**: Explicit rules governing reliability, message retention, timing deadlines, and eviction when buffers fill.
+:::
+
+## Motivation and Pedagogical Roadmap {.unnumbered}
+
+Each conceptual layer in this monograph is developed from physical and mathematical first principles before progressing to wire-level framing, Quality of Service (QoS) state machines, formal impossibility results, and system-wide architectural synthesis. Readers may follow the full linear progression or select a targeted track:
+
+1. **Beginner Track (Foundations & Semantics)**: Part I (Chapters 1–2) establishes operating system inter-process communication (IPC) primitives, Ethernet/IP/UDP/TCP/QUIC transport mechanics, partial failure theory, queueing dynamics, and the four core messaging paradigms (Request-Reply/RPC, Publish-Subscribe, Message/Work Queues, and Shared State).
+2. **Historical & Robotics Architecture Track**: Part II (Chapters 3–4) examines the history of distributed messaging and delivers an intensive technical deep dive into the CMU field robotics lineage—Task Control Architecture (TCA), Task Communications (TCX, often expanded as Task Control Communications), InterProcess Toolkit (IPT), Inter-Process Communication (IPC), CMU National Robotics Engineering Center Real-Time Communications (NREC RTC, initiated by Jorgen Pedersen in the late 1990s), CMU Software Engineering Institute (SEI) Real-Time Publisher/Subscriber, and Task Control Management / Task Description Language (TCM/TDL). Part III (Chapters 5–7) traces Common Object Request Broker Architecture (CORBA), Stanford/RTI Network Data Delivery Service (NDDS), OMG DDS and its Real-Time Publish-Subscribe (RTPS) wire protocol, and the transition from ROS 1 (`TCPROS`/`UDPROS`/`XML-RPC`) to ROS 2.
+3. **Production Systems & Sensor Networks Track**: Part IV (Chapters 8–9) covers brokered work queues (AMQP/RabbitMQ, Celery, Kafka, NATS) alongside real-time control and sensor distribution packages (LCM, MOOS-IvP, YARP, JAUS, MAVLink, ZeroMQ, Zenoh, Ach, Eclipse iceoryx, eCAL, Cyber RT, Aeron, SOME/IP, gRPC, Cap'n Proto, Arrow Flight, CAN-FD, EtherCAT, IEEE Time-Sensitive Networking). Part V (Chapters 10–11) examines constrained sensor networks (MQTT, CoAP, IEEE 802.15.4, 6LoWPAN, RPL, Thread/Zigbee, LoRaWAN, underwater acoustic protocols, Delay-Tolerant Networking, OPC UA, NMEA 2000) and expert cross-cutting engineering. Adjacent flight-software buses such as NASA core Flight System (cFS) and F Prime (F') are contrasted in scope notes, while stateless web CRUD protocols (HTTP/REST, GraphQL) are treated only where they intersect RPC or telemetry gateways.
+4. **Architect & Evaluator Track**: Part VI (Chapters 12–14) introduces a **60-property evaluation framework** organized into 10 analytical groups (`P01`–`P60`), provides a **Top-3 protocol selection guide** across 12 distinct system archetypes, and concludes with a capstone multi-domain architecture and open research frontiers.
+
+```{mermaid}
+%%| label: fig-roadmap
+%%| fig-cap: "Pedagogical progression and architectural dependency graph of the monograph."
+flowchart TD
+  P1["Part I: First Principles<br/>(Chapters 1-2)"] --> P2["Part II: History & CMU Lineage<br/>(Chapters 3-4)"]
+  P1 --> P4["Part IV: Queues & RT Packages<br/>(Chapters 8-9)"]
+  P2 --> P3["Part III: CORBA, NDDS, DDS & ROS 2<br/>(Chapters 5-7)"]
+  P3 --> P4
+  P4 --> P5["Part V: Sensor Networks & Expert Ops<br/>(Chapters 10-11)"]
+  P3 --> P6["Part VI: 60 Properties & Top-3 Guide<br/>(Chapters 12-14)"]
+  P5 --> P6
+```
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Distributed computing](https://en.wikipedia.org/wiki/Distributed_computing), [Publish–subscribe pattern](https://en.wikipedia.org/wiki/Publish%E2%80%93subscribe_pattern), [Middleware (distributed applications)](https://en.wikipedia.org/wiki/Middleware_(distributed_applications))
+- YouTube: [MIT 6.824 (now 6.5840) Distributed Systems — Lecture 1: Introduction (Prof. Robert Morris)](https://www.youtube.com/watch?v=cQP8WApzIQQ)
+- YouTube: [ZettaScale Technology — DDS and ROS: A Powerful Combination for Robotics](https://www.youtube.com/watch?v=l-qrKTPcEt0)
+:::
+
+## Deep Analysis of Book Scope and Essential Cross-Cutting Topics {.unnumbered}
+
+A recurring mistake in monographs on distributed messaging is isolating wire framing and API syntax from the surrounding systems engineering stack. In field robotics, industrial automation, and distributed cloud infrastructure, a communications layer cannot be evaluated apart from kernel scheduling, link physics, consensus, and failure semantics [@Saltzer1984EndToEnd; @Birrell1984RPC]. A systematic analysis reveals **fifteen essential cross-cutting topics** that determine whether a protocol succeeds or fails in production; each is integrated directly into the chapters of this book (@tbl-scope-analysis).
+
+| # | Cross-Cutting Topic | Why Omitting It Causes Production Failure | Chapter Integration |
+|---|---|---|---|
+| 1 | **Serialization, Framing & Schema Evolution** | Endianness bugs, alignment padding, parse overhead, and incompatible mixed-version fleet upgrades | Chapters 4, 5, 11 |
+| 2 | **Time Synchronization & Causal Clocks** | Multi-sensor fusion (LiDAR/IMU/camera) fails without sub-millisecond IEEE 1588 PTP / 802.1AS gPTP or causal clocks | Chapters 2, 9, 11 |
+| 3 | **Queueing Theory & Eviction Semantics** | Queue growth as utilization $\rho \to 1$ ruins control loops unless oldest-sample eviction (`KEEP_LAST`) is enforced | Chapters 1, 2, 8, 9 |
+| 4 | **Delivery Semantics, Idempotency & Fault Recovery** | Confusing at-least-once with exactly-once triggers duplicate actuation; missing DLQs and poison-pill handling stall queues | Chapters 2, 8, 12 |
+| 5 | **Consensus, Coordination & Leader Election** | Replicated brokers (RabbitMQ Quorum Queues, Kafka KRaft) suffer split-brain or stale reads without Raft/Paxos quorums | Chapters 1, 8, 12 |
+| 6 | **Service Discovery & NAT/WAN Traversal** | $O(N^2)$ per-node reception/SEDP peer-exchange storms saturate Wi-Fi; enterprise NAT blocks peer-to-peer UDP | Chapters 6, 7, 11 |
+| 7 | **Network Congestion Control & Link-Layer QoS** | Bufferbloat, TCP head-of-line blocking, absent DSCP/TSN shaping, and Wi-Fi multicast drops stall telemetry | Chapters 1, 6, 9, 11 |
+| 8 | **Shared Memory (SHM) & Hardware Offload** | Kernel socket copies destroy high-rate sensor throughput; lock-free SHM, RDMA, and DMA-BUF bypass kernel copies | Chapters 1, 4, 7, 9, 11 |
+| 9 | **Real-Time Kernel Mechanics & Schedulability** | Mutexes lacking priority inheritance/ceiling cause unbounded priority inversion (Mars Pathfinder) and missed deadlines | Chapters 4, 9, 11 |
+| 10 | **Wireless/Acoustic Link Physics & Energy Budgets** | ~1500 m/s underwater acoustics, RF multipath, MAC hidden terminals, and radio duty cycling dictate protocol design | Chapters 9, 10, 12 |
+| 11 | **Security & Cryptographic Overhead** | Unauthenticated ROS 1/IPC graphs enable trivial hijacking; heavy TLS handshakes exhaust constrained sensor nodes | Chapters 6, 7, 10, 11 |
+| 12 | **Functional Safety & Formal Verification** | Safety-critical systems (ISO 26262, IEC 61508, DO-178C) mandate bounded WCET, static memory, and verified protocols | Chapters 6, 9, 11, 12 |
+| 13 | **Deterministic Replay & Fault Injection** | Field bugs remain irreproducible without synchronized logs (rosbag2/MCAP, LCM) and packet fault injection (`netem`) | Chapters 7, 11 |
+| 14 | **Live Observability, Tracing & Wire Inspection** | Production stalls require OpenTelemetry context propagation, consumer-lag metrics, and Wireshark/RTPS dissectors | Chapters 6, 8, 11, 12 |
+| 15 | **Protocol Bridging & Multi-Tier Gateways** | Naive bridges across CAN-FD $\to$ iceoryx/DDS $\to$ Zenoh/MQTT $\to$ Kafka/Celery corrupt QoS, drop timestamps, or collapse | Chapters 8, 10, 11, 14 |
+
+: Fifteen essential cross-cutting systems topics integrated across the monograph. {#tbl-scope-analysis}
+
+This structural coupling explains why the evaluation taxonomy in Chapter 12 spans 60 distinct properties across 10 orthogonal groups rather than comparing latency or throughput alone. By mastering both the historical lineages (Parts II–III) and these cross-cutting mechanics (Parts IV–V), the reader gains the analytical precision required to select, configure, bridge, or design distributed communications stacks across any operational envelope.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Message queue](https://en.wikipedia.org/wiki/Message_queue), [Robot Operating System](https://en.wikipedia.org/wiki/Robot_Operating_System), [Wireless sensor network](https://en.wikipedia.org/wiki/Wireless_sensor_network)
+- YouTube: [Distributed System | Publish Subscribe system (an Indirect communication approach)](https://www.youtube.com/watch?v=deIcXq29QkQ)
+- YouTube: [The Construct — DDS Monitoring for ROS 2 (Robotics Developers Open Class 187)](https://www.youtube.com/watch?v=gnrcmqOSZys)
+:::

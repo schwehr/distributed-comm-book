@@ -1,0 +1,43 @@
+project:
+  type: book
+  output-dir: _book
+
+book:
+  title: "Distributed Communications Protocols"
+  subtitle: "Networking, Publish-Subscribe, Work Queues, Field Robotics, and Sensor Networks"
+  author: "Kurt Schwehr"
+  date: today
+  output-file: "Distributed-Communications-Protocols"
+  downloads: [pdf]
+  chapters:
+    - index.qmd
+    - references.qmd
+
+bibliography: references.bib
+link-citations: true
+
+format:
+  html:
+    theme: cosmo
+    css: styles.css
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-overflow: wrap
+  pdf:
+    documentclass: scrbook
+    classoption:
+      - parskip=half
+    pdf-engine: lualatex
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    colorlinks: true
+    linkcolor: NavyBlue
+    urlcolor: MidnightBlue
+    citecolor: ForestGreen
+    mermaid-format: png
+    include-in-header: preamble.tex
+    geometry:
+      - margin=1in
+    fontsize: 10.5pt
