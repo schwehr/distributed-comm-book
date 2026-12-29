@@ -1,0 +1,106 @@
+# Enterprise Message Brokers and Distributed Work Queues {#sec-brokers-workqueues}
+
+While real-time field robotics evolved brokerless UDP dataspaces such as NDDS and DDS to shave microseconds off sensor-to-actuator control loops, enterprise backend engineering evolved **store-and-forward message brokers** and **distributed work queues** to solve a fundamentally different problem: guaranteeing that asynchronous business jobs, batch map builds, and telemetry ingestion never vanish even when workers crash or downstream databases stall. Understanding both worlds—and knowing precisely where their architectural boundary lies—prevents two classic distributed-systems mistakes: putting a disk-backed broker inside a 500 Hz motor loop, or trusting ephemeral UDP pub/sub to execute durable fleet billing and post-mission map reconstruction.
+
+## Brokered Messaging: AMQP 0-9-1 vs. AMQP 1.0 and RabbitMQ {#sec-amqp-rabbitmq}
+
+Enterprise **Message-Oriented Middleware (MOM)** [@Oki1993InformationBus] treats reliability and flexible routing as centralized broker responsibilities rather than endpoint library behavior. Two distinct wire standards carry the **AMQP (Advanced Message Queuing Protocol)** name, and conflating them causes persistent confusion:
+
+- **AMQP 0-9-1 (Broker Model Standard)**: Designed around an explicit internal pipeline of **Exchanges**, **Bindings**, and **Queues** [@RabbitMQDocs]. Producers publish messages with a **routing key** to a named Exchange without knowing which queues exist. The Exchange evaluates **Binding rules**—supporting `direct` (exact key match), `fanout` (broadcast to all bound queues), `topic` (hierarchical dot-delimited wildcards such as `fleet.*.lidar.alerts`), and `headers` (attribute matching)—to enqueue references onto one or more durable Queues. Consumers subscribe via competing-consumer pull/push loops with explicit per-message acknowledgments (`basic.ack` and `basic.reject`, plus RabbitMQ's `basic.nack` bulk-rejection extension).
+- **AMQP 1.0 (ISO/IEC 19464 Wire Protocol)** [@OASISAMQP10]: Standardized by OASIS in 2012, AMQP 1.0 deliberately stripped away mandated broker internals (exchanges/bindings) to define a symmetric, peer-to-peer **link-level binary framing protocol** supporting credit-based flow control between containers over TCP/TLS. Brokers such as Apache ActiveMQ Artemis and Azure Service Bus implement AMQP 1.0 natively, while **RabbitMQ 4.0+** removed its legacy `rabbitmq_amqp1_0` translation plugin in favor of native core AMQP 1.0 support enabled alongside AMQP 0-9-1 on port 5672.
+
+**RabbitMQ** remains the canonical **AMQP 0-9-1** broker [@RabbitMQDocs], built atop the **Erlang/OTP (BEAM)** virtual machine so each channel, queue, and connection runs as an isolated lightweight Erlang actor supervised against localized crashes. Key operational primitives include:
+
+1. **Consumer Prefetch (`basic.qos`)**: Caps how many unacknowledged deliveries the broker pushes to a worker simultaneously, preventing one fast-accepting slow-processing worker from hoarding thousands of buffered jobs.
+2. **Publisher Confirms & Durable Storage**: Wait-free broker confirmations notify producers once messages are fsynced (or replicated), avoiding heavyweight local single-broker AMQP channel transactions (`tx.select`/`tx.commit`).
+3. **Dead-Letter Exchanges (`x-dead-letter-exchange`)**: Automatically reroute rejected, expired (TTL), or queue-overflowed messages to quarantine inspection queues rather than dropping failures silently.
+4. **Raft Quorum Queues vs. Classic Queues**: Modern RabbitMQ replaces legacy mirrored classic queues (deprecated in 3.9 and removed in 4.0) with **Raft-consensus Quorum Queues**, replicating every message state transition across an odd-numbered Erlang cluster with strong `CP` linearizable safety against split-brain broker failures.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Advanced Message Queuing Protocol](https://en.wikipedia.org/wiki/Advanced_Message_Queuing_Protocol), [RabbitMQ](https://en.wikipedia.org/wiki/RabbitMQ), [Erlang (programming language)](https://en.wikipedia.org/wiki/Erlang_(programming_language))
+- YouTube: [CodeLucky — RabbitMQ Explained: Message Broker Architecture & AMQP Protocol Tutorial for Beginners](https://www.youtube.com/watch?v=_vO6KNBsp-4)
+:::
+
+## Distributed Work Queues: Celery and Workflow Engines {#sec-celery-workqueues}
+
+A raw message queue moves bytes reliably; a **distributed work queue** layers task serialization, worker supervision, retry backoff, and dependency graphs atop that queue so applications invoke background jobs almost like asynchronous function calls. **Celery** [@CeleryDocs] is the flagship Python distributed task queue in robotics cloud backends, telemetry pipelines, and web infrastructure.
+
+```{mermaid}
+%%| label: fig-celery-architecture
+%%| fig-cap: "Celery work-queue topology separating Producers, Broker (RabbitMQ/Redis), Competing Worker Pool, and Result Backend."
+flowchart LR
+  App["Fleet API / Mission Uploader"] -->|"Task Message + UUID"| Broker["Broker (RabbitMQ AMQP / Redis)"]
+  Broker -->|"Prefetch-Bounded Delivery"| W1["Celery Worker 1 (SLAM Post-Proc)"]
+  Broker -->|"Competing Consumer"| W2["Celery Worker 2 (Point-Cloud Tile)"]
+  W1 -->|"Store Status / Return Value"| Res["Result Backend (Redis / PostgreSQL)"]
+  W2 -->|"Store Status / Return Value"| Res
+  W1 -.->|"Retry on Exception (eta / countdown)"| Broker
+```
+
+As @fig-celery-architecture illustrates, Celery cleanly separates three concerns: **Brokers** (RabbitMQ for AMQP durability or Redis for ultra-fast in-memory dispatch), **Worker Pools** (prefork, gevent, or threads), and optional **Result Backends**. Production mastery of Celery hinges on subtle delivery guarantees (extending Chapter 2's semantics):
+
+- **Early ACK, `acks_late`, and `worker_lost` Recovery**: By default, Celery acknowledges receipt *before* executing the task function (at-most-once if the worker dies). Setting `task_acks_late=True` defers the broker ACK until completion; however, when an OS `SIGKILL` (or Linux OOM killer) terminates only a child `prefork` worker while the parent process survives, Celery still acknowledges/drops the task unless **`task_reject_on_worker_lost=True`** is also enabled—which shifts failure risk toward infinite poison-pill requeue loops unless bounded with explicit retry caps, soft/hard time limits, or RabbitMQ quorum-queue `delivery-limit`.
+- **Visibility Timeout & Prefetch Trap**: When Redis acts as broker, Redis emulates queues using an unacknowledged lease timer (`visibility_timeout`, default 3600 s). If a point-cloud registration job runs 70 minutes---or if queued short tasks sit buffered inside a worker whose default `worker_prefetch_multiplier=4` prefetched multiple unacked jobs behind a slow task---Redis assumes the worker died and re-dispatches already-running or queued tasks to another worker, causing duplicate execution unless `visibility_timeout` exceeds worst-case queue wait + execution time (with `worker_prefetch_multiplier=1`) or RabbitMQ channel ACKs are used instead.
+- **Canvas Workflows**: Higher-level composition primitives—**`chain`** (sequential pipelines), **`group`** (parallel fan-out), and **`chord`** (barrier callback triggered once every task in a `group` completes)—support offline SLAM map stitching and multi-robot log indexing.
+
+Where long-lived workflows span days, human approvals, or external API failures with complex compensation logic, engineers often outgrow stateless Celery retries and adopt **durable execution engines** such as **Temporal** [@TemporalDocs], which persist deterministic event histories so workflows resume exact local call-stack state after arbitrary server crashes. Lighter single-language ecosystems likewise employ **RQ** (Redis Queue) or **BullMQ** (Node.js using Redis Lists, Sorted Sets, and Hashes mutated atomically via Lua scripts, with Streams reserved for `QueueEvents` notifications).
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Celery (software)](https://en.wikipedia.org/wiki/Celery_(software)), [Exponential backoff](https://en.wikipedia.org/wiki/Exponential_backoff), [Workflow engine](https://en.wikipedia.org/wiki/Workflow_engine)
+- YouTube: [NeuralNine — Professional Task Queues in Python with Celery, RabbitMQ & Redis](https://www.youtube.com/watch?v=0gtdUkEzzn4), [Web Dev Journey — RabbitMQ - Task/Work Queues](https://www.youtube.com/watch?v=HAj7F37SfG8)
+:::
+
+## Log-Centric and Cloud-Native Brokers: Apache Kafka, NATS, and Redis Streams {#sec-kafka-nats}
+
+Traditional brokers delete each message as soon as its consumer acknowledges delivery. Starting around 2011 at LinkedIn, **Apache Kafka** [@Kreps2011Kafka; @KafkaDocs] inverted this model by making the broker a distributed, **append-only, partitioned commit log**:
+
+1. **Log Semantics & Zero-Copy Retention**: Topics are sharded into ordered partitions stored sequentially on disk. On **`PLAINTEXT`** listeners, Kafka streams page-cache slices directly to the NIC via OS `sendfile()` kernel zero-copy—though enabling standard JVM **TLS** breaks classic `sendfile()` by copying plaintext through user-space `SSLEngine` encryption buffers unless Linux Kernel TLS (`kTLS`) offload is configured. Retention is time- or size-bounded (days to infinity via tiered object storage) rather than deleted on read.
+2. **Consumer Offsets & Independent Replay**: Each **Consumer Group** tracks only an integer `offset` per partition. Two independent pipelines—say, real-time anomaly detection and an offline ML training backfill—read the *exact same log* at completely different speeds without contending or duplicating broker storage.
+3. **ISR & KRaft Consensus**: Writes commit once replicated across the **In-Sync Replicas (`ISR`)**; modern Kafka 3.3+ introduced—and **Kafka 4.0** (2025) mandated by removing Apache ZooKeeper entirely—**KRaft** (Kafka Raft metadata quorum), unifying cluster metadata inside Kafka brokers themselves.
+
+Meanwhile, lightweight cloud-native fabrics balance performance and simplicity differently:
+
+- **NATS Core & JetStream** [@NATSDocs]: Written in Go using minimal CRLF-terminated UTF-8 text control commands (`PUB`, `SUB`, `MSG`, `INFO`, `PING`/`PONG`) framing opaque binary payloads, **NATS Core** offers ultra-low-latency fire-and-forget pub/sub and request-reply with hierarchical wildcard subjects (`fleet.ugv04.pose`), leaf-node edge bridging, and zero configuration. Adding **JetStream** layers Raft-replicated persistent streams, work-queue retention policies, and Key-Value/Object buckets directly inside the same single binary—widely used as an edge-to-cloud robotics bridge.
+- **Redis Streams**: Introduces consumer groups, explicit pending-entry lists (`XACK`/`XCLAIM`), and bounded log trimming inside Redis for sub-millisecond single-node or sharded telemetry ingestion.
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Apache Kafka](https://en.wikipedia.org/wiki/Apache_Kafka), [Write-ahead logging](https://en.wikipedia.org/wiki/Write-ahead_logging), [NATS Messaging](https://en.wikipedia.org/wiki/NATS_Messaging)
+- YouTube: [TechWorld with Nana — Kafka Tutorial for Beginners | Everything you need to get started](https://www.youtube.com/watch?v=QkdkLdMBuL0), [Synadia — Move over Kafka! Let's try NATS JetStream](https://www.youtube.com/watch?v=EJJ2SG-cKyM)
+:::
+
+## Work Queues vs. Real-Time Control in Field Robotics {#sec-workqueue-vs-rt}
+
+How do enterprise brokers fit into a physical autonomous system? Attempting to push 500 Hz joint torques or 30 Hz LiDAR scans through RabbitMQ or Celery introduces multi-millisecond TCP/broker serialization jitter, central SPOF contention, and stale queue backlog buildup under backpressure. Conversely, using DDS alone for cloud fleet map archiving wastes RAM keeping edge history buffers open across intermittent cellular links. Production robotics platforms therefore enforce a **clean architectural air gap** at the vehicle telemetry gateway:
+
+```{mermaid}
+%%| label: fig-robot-cloud-boundary
+%%| fig-cap: "Architectural boundary separating onboard real-time DDS/SHM control from cellular/cloud work queues and commit logs."
+flowchart LR
+  subgraph Onboard["Onboard Robot (Sub-ms Deterministic Plane)"]
+    S["IMU / LiDAR / Cameras"] -->|"iceoryx SHM / DDS UDP"| Nav["Control & SLAM (ROS 2 / DDS)"]
+    Nav -->|"1 kHz CAN-FD / EtherCAT"| Act["Motor Drives & Actuators"]
+  end
+  subgraph Bridge["Edge Telemetry Gateway"]
+    Nav -->|"Throttled MCAP / Metrics"| Gw["Gateway Agent (Buffering + Compression)"]
+  end
+  subgraph Cloud["Cloud / Fleet Backend (Durable Plane)"]
+    Gw -->|"TLS / NATS JetStream or Kafka"| Log["Ingest Commit Log (Replayable)"]
+    Gw -->|"AMQP 0-9-1 / RabbitMQ"| Cel["Celery Worker Pool (3D Map Stitch / ML)"]
+  end
+```
+
+| Dimension | RabbitMQ (AMQP 0-9-1) | Celery (over RabbitMQ/Redis) | Apache Kafka | NATS / JetStream | DDS / ROS 2 (`rmw`) |
+|---|---|---|---|---|---|
+| Core abstraction | Exchange $\rightarrow$ Queue routing | Distributed async task RPC | Partitioned append-only log | Subject pub/sub + JetStream | Typed Global Data Space |
+| Broker required? | Yes (central / Raft cluster) | Yes (broker + worker pool) | Yes (broker quorum) | Optional leaf/cluster server | No (peer-to-peer RTPS) |
+| Typical p99 latency | 1--10 ms LAN | 5--50+ ms dispatch | 2--20 ms batched | 0.1--1 ms (Core) / 1--5 ms | 0.02--0.5 ms SHM/UDP |
+| Message retention | Deleted on consumer ACK | Deleted on completion + result TTL | Days/months + offset replay | Ephemeral or Stream limits | `HistoryCache` ring (`VOLATILE`/`TRANSIENT_LOCAL`) |
+| Overload policy | Broker flow control / DLX | Queue backlog growth / ETA | Consumer lag (zero writer block) | Slow-consumer disconnect / stream cap | `KEEP_LAST(depth)` / `LIFESPAN` drop stale |
+| Primary robotics role | Fleet dispatch & job routing | Cloud map build, log ETL, ML | Multi-vehicle telemetry ingest | Edge-cloud command & state bridge | Onboard control & sensor fusion |
+
+: Comparison of enterprise brokers, work queues, and real-time robotics middleware [@RabbitMQDocs; @CeleryDocs; @KafkaDocs; @NATSDocs; @OMGDDS14]. {#tbl-brokers-vs-dds}
+
+::: {.callout-note title="Further Exploration: Wikipedia & Video Resources"}
+- Wikipedia: [Message broker](https://en.wikipedia.org/wiki/Message_broker), [Enterprise application integration](https://en.wikipedia.org/wiki/Enterprise_application_integration), [Daemon (computing)](https://en.wikipedia.org/wiki/Daemon_(computing))
+- YouTube: [Synadia — NATS & Kafka Compared: Part 1 | Rethink Connectivity](https://www.youtube.com/watch?v=C4BnJ5QLeTY)
+:::

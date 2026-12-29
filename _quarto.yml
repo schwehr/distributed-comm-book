@@ -24,6 +24,10 @@ book:
         - chapters/05-corba-and-ndds.qmd
         - chapters/06-dds-and-rtps.qmd
         - chapters/07-ros-and-ros2.qmd
+    - part: "Part IV: Enterprise Brokers, Work Queues, and Real-Time Control Fabrics"
+      chapters:
+        - chapters/08-brokers-and-work-queues.qmd
+        - chapters/09-realtime-control-and-sensor-packages.qmd
     - references.qmd
 
 bibliography: references.bib
